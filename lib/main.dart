@@ -1,4 +1,7 @@
+
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 void main() => runApp(const QuickFixApp());
 
@@ -6,7 +9,7 @@ const Color gold = Color(0xFFB78A35);
 const Color ink = Color(0xFF30343A);
 const Color paper = Color(0xFFF5F4F0);
 
-const List<String> roles = <String>[
+const List<String> roles = [
   'Admin',
   'Mechanical Fitter',
   'Supervisor',
@@ -34,6 +37,9 @@ class Job {
   String technician = '';
   String workDone = '';
   String status = 'Pending';
+
+  final List<XFile> beforePhotos = [];
+  final List<XFile> afterPhotos = [];
 }
 
 class QuickFixApp extends StatelessWidget {
@@ -62,10 +68,8 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final TextEditingController usernameController =
-      TextEditingController();
-  final TextEditingController passwordController =
-      TextEditingController();
+  final usernameController = TextEditingController();
+  final passwordController = TextEditingController();
 
   String selectedRole = 'Technician';
 
@@ -85,12 +89,8 @@ class _LoginPageState extends State<LoginPage> {
             padding: const EdgeInsets.all(24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                const Icon(
-                  Icons.build_circle,
-                  size: 76,
-                  color: gold,
-                ),
+              children: [
+                const Icon(Icons.build_circle, size: 76, color: gold),
                 const SizedBox(height: 16),
                 const Text(
                   'QUICK FIX',
@@ -143,15 +143,13 @@ class _LoginPageState extends State<LoginPage> {
                     labelText: 'Role',
                     border: OutlineInputBorder(),
                   ),
-                  items: roles
-                      .map(
-                        (String role) => DropdownMenuItem<String>(
-                          value: role,
-                          child: Text(role),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (String? value) {
+                  items: roles.map((role) {
+                    return DropdownMenuItem(
+                      value: role,
+                      child: Text(role),
+                    );
+                  }).toList(),
+                  onChanged: (value) {
                     if (value != null) {
                       setState(() => selectedRole = value);
                     }
@@ -164,15 +162,14 @@ class _LoginPageState extends State<LoginPage> {
                     padding: const EdgeInsets.all(16),
                   ),
                   onPressed: () {
-                    final String name =
-                        usernameController.text.trim().isEmpty
-                            ? 'Team Member'
-                            : usernameController.text.trim();
+                    final name = usernameController.text.trim().isEmpty
+                        ? 'Team Member'
+                        : usernameController.text.trim();
 
                     Navigator.pushReplacement(
                       context,
-                      MaterialPageRoute<void>(
-                        builder: (BuildContext context) => HomePage(
+                      MaterialPageRoute(
+                        builder: (_) => HomePage(
                           username: name,
                           role: selectedRole,
                         ),
@@ -214,26 +211,214 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  final List<Job> jobs = <Job>[];
+  final List<Job> jobs = [];
+  final ImagePicker picker = ImagePicker();
+
   int selectedTab = 0;
 
   int get pendingCount =>
-      jobs.where((Job job) => job.status != 'Complete').length;
+      jobs.where((job) => job.status != 'Complete').length;
 
   int get completedCount =>
-      jobs.where((Job job) => job.status == 'Complete').length;
+      jobs.where((job) => job.status == 'Complete').length;
+
+  Future<void> _pickPhotos(
+    List<XFile> target,
+    StateSetter refresh,
+  ) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt, color: gold),
+              title: const Text('Take Photo'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library, color: gold),
+              title: const Text('Choose from Gallery'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (source == null) return;
+
+    try {
+      if (source == ImageSource.camera) {
+        final photo = await picker.pickImage(
+          source: ImageSource.camera,
+          imageQuality: 80,
+        );
+        if (photo != null) {
+          target.add(photo);
+        }
+      } else {
+        final photos = await picker.pickMultiImage(
+          imageQuality: 80,
+        );
+        target.addAll(photos);
+      }
+
+      refresh(() {});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Photo error: $e')),
+      );
+    }
+  }
+
+  Widget _photoSection(
+    String title,
+    List<XFile> photos,
+    VoidCallback onAdd,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '$title (${photos.length})',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: gold,
+                ),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: onAdd,
+              icon: const Icon(Icons.add_a_photo),
+              label: const Text('Add Photo'),
+            ),
+          ],
+        ),
+        if (photos.isEmpty)
+          const Text(
+            'No photos added.',
+            style: TextStyle(color: Colors.black54),
+          )
+        else
+          SizedBox(
+            height: 100,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: photos.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                return Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.file(
+                        File(photos[index].path),
+                        width: 100,
+                        height: 100,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    Positioned(
+                      right: 2,
+                      top: 2,
+                      child: InkWell(
+                        onTap: () {
+                          photos.removeAt(index);
+                          setState(() {});
+                        },
+                        child: const CircleAvatar(
+                          radius: 13,
+                          backgroundColor: Colors.black87,
+                          child: Icon(
+                            Icons.close,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _photoViewer(String title, List<XFile> photos) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$title (${photos.length})',
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: gold,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (photos.isEmpty)
+          const Text('No photos available.')
+        else
+          SizedBox(
+            height: 120,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: photos.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                return GestureDetector(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(),
+                          body: Center(
+                            child: InteractiveViewer(
+                              child: Image.file(
+                                File(photos[index].path),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(
+                      File(photos[index].path),
+                      width: 120,
+                      height: 120,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final List<Widget> pages = <Widget>[
+    final pages = <Widget>[
       _buildDashboard(),
       _buildJobList(
         'Pending Jobs',
-        jobs.where((Job job) => job.status != 'Complete').toList(),
+        jobs.where((job) => job.status != 'Complete').toList(),
       ),
       _buildJobList(
         'Complete Jobs',
-        jobs.where((Job job) => job.status == 'Complete').toList(),
+        jobs.where((job) => job.status == 'Complete').toList(),
       ),
       _buildJobList('Job History', jobs),
     ];
@@ -247,22 +432,20 @@ class _HomePageState extends State<HomePage> {
             fontWeight: FontWeight.w900,
           ),
         ),
-        actions: <Widget>[
+        actions: [
           PopupMenuButton<String>(
-            onSelected: (String value) {
+            onSelected: (value) {
               if (value == 'Logout') {
                 Navigator.pushReplacement(
                   context,
-                  MaterialPageRoute<void>(
-                    builder: (BuildContext context) =>
-                        const LoginPage(),
+                  MaterialPageRoute(
+                    builder: (_) => const LoginPage(),
                   ),
                 );
               }
             },
-            itemBuilder: (BuildContext context) =>
-                const <PopupMenuEntry<String>>[
-              PopupMenuItem<String>(
+            itemBuilder: (_) => const [
+              PopupMenuItem(
                 value: 'Logout',
                 child: Text('Logout'),
               ),
@@ -282,10 +465,10 @@ class _HomePageState extends State<HomePage> {
           : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedTab,
-        onDestinationSelected: (int value) {
+        onDestinationSelected: (value) {
           setState(() => selectedTab = value);
         },
-        destinations: const <NavigationDestination>[
+        destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
             label: 'Home',
@@ -310,7 +493,7 @@ class _HomePageState extends State<HomePage> {
   Widget _buildDashboard() {
     return ListView(
       padding: const EdgeInsets.all(16),
-      children: <Widget>[
+      children: [
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -318,7 +501,7 @@ class _HomePageState extends State<HomePage> {
             borderRadius: BorderRadius.circular(18),
           ),
           child: Row(
-            children: <Widget>[
+            children: [
               const CircleAvatar(
                 backgroundColor: gold,
                 child: Icon(Icons.engineering, color: ink),
@@ -327,7 +510,7 @@ class _HomePageState extends State<HomePage> {
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
+                  children: [
                     Text(
                       'Welcome, ${widget.username}',
                       style: const TextStyle(
@@ -347,39 +530,27 @@ class _HomePageState extends State<HomePage> {
         ),
         const SizedBox(height: 16),
         Row(
-          children: <Widget>[
+          children: [
             Expanded(
-              child: _statCard(
-                'TOTAL JOBS',
-                jobs.length,
-                Icons.assignment,
-              ),
+              child: _statCard('TOTAL JOBS', jobs.length, Icons.assignment),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: _statCard(
-                'PENDING',
-                pendingCount,
-                Icons.pending_actions,
-              ),
+              child: _statCard('PENDING', pendingCount, Icons.pending_actions),
             ),
           ],
         ),
         const SizedBox(height: 10),
         Row(
-          children: <Widget>[
+          children: [
             Expanded(
-              child: _statCard(
-                'COMPLETED',
-                completedCount,
-                Icons.check_circle,
-              ),
+              child: _statCard('COMPLETED', completedCount, Icons.check_circle),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: _statCard(
                 'RUNNING',
-                jobs.where((Job job) => job.status == 'Running').length,
+                jobs.where((job) => job.status == 'Running').length,
                 Icons.autorenew,
               ),
             ),
@@ -415,7 +586,7 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
+          children: [
             Icon(icon, color: gold),
             const SizedBox(height: 8),
             Text(
@@ -435,7 +606,7 @@ class _HomePageState extends State<HomePage> {
   Widget _buildJobList(String title, List<Job> list) {
     return ListView(
       padding: const EdgeInsets.all(16),
-      children: <Widget>[
+      children: [
         Text(
           title,
           style: const TextStyle(
@@ -477,8 +648,9 @@ class _HomePageState extends State<HomePage> {
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         subtitle: Text(
-          '${job.problem}\n${job.created}',
-          maxLines: 2,
+          '${job.problem}\n${job.created}\n'
+          'Before: ${job.beforePhotos.length} | After: ${job.afterPhotos.length}',
+          maxLines: 3,
           overflow: TextOverflow.ellipsis,
         ),
         trailing: Text(
@@ -494,21 +666,19 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _showNewComplaint() async {
-    final TextEditingController equipmentController =
-        TextEditingController();
-    final TextEditingController locationController =
-        TextEditingController();
-    final TextEditingController problemController =
-        TextEditingController();
+    final equipmentController = TextEditingController();
+    final locationController = TextEditingController();
+    final problemController = TextEditingController();
 
+    final List<XFile> beforePhotos = [];
     String priority = 'Normal';
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (BuildContext sheetContext) {
+      builder: (sheetContext) {
         return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setSheetState) {
+          builder: (context, setSheetState) {
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 18,
@@ -520,7 +690,7 @@ class _HomePageState extends State<HomePage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
+                  children: [
                     const Text(
                       'NEW COMPLAINT',
                       style: TextStyle(
@@ -551,20 +721,15 @@ class _HomePageState extends State<HomePage> {
                         labelText: 'Priority',
                         border: OutlineInputBorder(),
                       ),
-                      items: <String>[
-                        'Low',
-                        'Normal',
-                        'High',
-                        'Emergency',
-                      ]
+                      items: ['Low', 'Normal', 'High', 'Emergency']
                           .map(
-                            (String item) => DropdownMenuItem<String>(
+                            (item) => DropdownMenuItem(
                               value: item,
                               child: Text(item),
                             ),
                           )
                           .toList(),
-                      onChanged: (String? value) {
+                      onChanged: (value) {
                         if (value != null) {
                           setSheetState(() => priority = value);
                         }
@@ -578,6 +743,12 @@ class _HomePageState extends State<HomePage> {
                         labelText: 'Complaint details',
                         border: OutlineInputBorder(),
                       ),
+                    ),
+                    const SizedBox(height: 14),
+                    _photoSection(
+                      'BEFORE PHOTOS',
+                      beforePhotos,
+                      () => _pickPhotos(beforePhotos, setSheetState),
                     ),
                     const SizedBox(height: 14),
                     FilledButton(
@@ -594,29 +765,25 @@ class _HomePageState extends State<HomePage> {
                           return;
                         }
 
-                        final DateTime now = DateTime.now();
-
-                        final String jobId =
+                        final now = DateTime.now();
+                        final jobId =
                             'QF-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${(jobs.length + 1).toString().padLeft(3, '0')}';
 
-                        setState(() {
-                          jobs.add(
-                            Job(
-                              id: jobId,
-                              equipment: equipmentController.text.trim(),
-                              location: locationController.text.trim(),
-                              priority: priority,
-                              problem: problemController.text.trim(),
-                              created: now.toLocal().toString().substring(0, 16),
-                            ),
-                          );
-                        });
+                        final job = Job(
+                          id: jobId,
+                          equipment: equipmentController.text.trim(),
+                          location: locationController.text.trim(),
+                          priority: priority,
+                          problem: problemController.text.trim(),
+                          created: now.toLocal().toString().substring(0, 16),
+                        );
 
+                        job.beforePhotos.addAll(beforePhotos);
+
+                        setState(() => jobs.add(job));
                         Navigator.pop(sheetContext);
                       },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: ink,
-                      ),
+                      style: FilledButton.styleFrom(backgroundColor: ink),
                       child: const Text('SUBMIT COMPLAINT'),
                     ),
                   ],
@@ -637,9 +804,9 @@ class _HomePageState extends State<HomePage> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (BuildContext sheetContext) {
+      builder: (sheetContext) {
         return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setSheetState) {
+          builder: (context, setSheetState) {
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 18,
@@ -651,7 +818,7 @@ class _HomePageState extends State<HomePage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
+                  children: [
                     Text(
                       job.id,
                       style: const TextStyle(
@@ -676,8 +843,12 @@ class _HomePageState extends State<HomePage> {
                     Text('Created: ${job.created}'),
                     if (job.technician.isNotEmpty)
                       Text('Received by: ${job.technician}'),
-                    if (job.workDone.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 8),
+                    const SizedBox(height: 14),
+                    _photoViewer('BEFORE PHOTOS', job.beforePhotos),
+                    const SizedBox(height: 14),
+                    _photoViewer('AFTER PHOTOS', job.afterPhotos),
+                    if (job.workDone.isNotEmpty) ...[
+                      const Divider(height: 24),
                       const Text(
                         'WORK DONE',
                         style: TextStyle(
@@ -697,9 +868,7 @@ class _HomePageState extends State<HomePage> {
                           });
                           setSheetState(() {});
                         },
-                        style: FilledButton.styleFrom(
-                          backgroundColor: ink,
-                        ),
+                        style: FilledButton.styleFrom(backgroundColor: ink),
                         child: const Text('RECEIVE JOB'),
                       ),
                     if (job.status == 'Running' &&
@@ -737,44 +906,70 @@ class _HomePageState extends State<HomePage> {
     Job job,
     StateSetter setSheetState,
   ) async {
-    final TextEditingController workController =
-        TextEditingController(text: job.workDone);
+    final workController = TextEditingController(text: job.workDone);
+    final List<XFile> afterPhotos = List<XFile>.from(job.afterPhotos);
 
-    final String? result = await showDialog<String>(
+    final result = await showDialog<bool>(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: const Text('Complete Job'),
-          content: TextField(
-            controller: workController,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Work done details',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(
-                  dialogContext,
-                  workController.text.trim(),
-                );
-              },
-              child: const Text('Save'),
-            ),
-          ],
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Complete Job'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: workController,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        labelText: 'Work done details',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _photoSection(
+                      'AFTER PHOTOS',
+                      afterPhotos,
+                      () => _pickPhotos(afterPhotos, setDialogState),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    if (workController.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Please enter work done details.'),
+                        ),
+                      );
+                      return;
+                    }
+                    Navigator.pop(dialogContext, true);
+                  },
+                  child: const Text('SAVE & COMPLETE'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
 
-    if (result != null && result.isNotEmpty) {
+    if (result == true) {
       setState(() {
-        job.workDone = result;
+        job.workDone = workController.text.trim();
+        job.afterPhotos
+          ..clear()
+          ..addAll(afterPhotos);
         job.status = 'Complete';
       });
       setSheetState(() {});
