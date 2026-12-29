@@ -1,8 +1,16 @@
+
+import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:cross_file/cross_file.dart';
-void main() => runApp(const QuickFixApp());
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const QuickFixApp());
+}
 
 const Color gold = Color(0xFFB78A35);
 const Color ink = Color(0xFF30343A);
@@ -16,7 +24,37 @@ const List<String> roles = [
   'Technician',
 ];
 
+class QuickFixApp extends StatelessWidget {
+  const QuickFixApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'QUICK FIX ENGINEERING',
+      theme: ThemeData(
+        scaffoldBackgroundColor: paper,
+        colorScheme: ColorScheme.fromSeed(seedColor: gold),
+        useMaterial3: true,
+      ),
+      home: const LoginPage(),
+    );
+  }
+}
+
 class Job {
+  String id;
+  String equipment;
+  String location;
+  String priority;
+  String problem;
+  String created;
+  String technician;
+  String workDone;
+  String status;
+  List<String> beforePhotos;
+  List<String> afterPhotos;
+
   Job({
     required this.id,
     required this.equipment,
@@ -24,38 +62,95 @@ class Job {
     required this.priority,
     required this.problem,
     required this.created,
+    this.technician = '',
+    this.workDone = '',
+    this.status = 'Pending',
+    this.beforePhotos = const [],
+    this.afterPhotos = const [],
   });
 
-  final String id;
-  final String equipment;
-  final String location;
-  final String priority;
-  final String problem;
-  final String created;
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'equipment': equipment,
+        'location': location,
+        'priority': priority,
+        'problem': problem,
+        'created': created,
+        'technician': technician,
+        'workDone': workDone,
+        'status': status,
+        'beforePhotos': beforePhotos,
+        'afterPhotos': afterPhotos,
+      };
 
-  String technician = '';
-  String workDone = '';
-  String status = 'Pending';
-
-  final List<XFile> beforePhotos = [];
-  final List<XFile> afterPhotos = [];
+  factory Job.fromJson(Map<String, dynamic> json) {
+    return Job(
+      id: json['id'] ?? '',
+      equipment: json['equipment'] ?? '',
+      location: json['location'] ?? '',
+      priority: json['priority'] ?? 'Normal',
+      problem: json['problem'] ?? '',
+      created: json['created'] ?? '',
+      technician: json['technician'] ?? '',
+      workDone: json['workDone'] ?? '',
+      status: json['status'] ?? 'Pending',
+      beforePhotos: List<String>.from(
+        json['beforePhotos'] ?? [],
+      ),
+      afterPhotos: List<String>.from(
+        json['afterPhotos'] ?? [],
+      ),
+    );
+  }
 }
 
-class QuickFixApp extends StatelessWidget {
-  const QuickFixApp({super.key});
+class LocalStorage {
+  static const String jobsKey = 'quick_fix_jobs';
 
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'QUICK FIX ENGINEERING',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        scaffoldBackgroundColor: paper,
-        colorScheme: ColorScheme.fromSeed(seedColor: gold),
-      ),
-      home: const LoginPage(),
+  static Future<void> saveJobs(List<Job> jobs) async {
+    final prefs = await SharedPreferences.getInstance();
+    final data = jsonEncode(
+      jobs.map((job) => job.toJson()).toList(),
     );
+    await prefs.setString(jobsKey, data);
+  }
+
+  static Future<List<Job>> loadJobs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final data = prefs.getString(jobsKey);
+
+    if (data == null) return [];
+
+    try {
+      final decoded = jsonDecode(data) as List;
+      return decoded
+          .map((item) => Job.fromJson(
+                Map<String, dynamic>.from(item),
+              ))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<String> savePhoto(XFile photo) async {
+    final directory = await getApplicationDocumentsDirectory();
+    final photoDirectory = Directory(
+      '${directory.path}/quick_fix_photos',
+    );
+
+    if (!await photoDirectory.exists()) {
+      await photoDirectory.create(recursive: true);
+    }
+
+    final filename =
+        '${DateTime.now().microsecondsSinceEpoch}_${photo.name}';
+
+    final savedFile = await File(photo.path).copy(
+      '${photoDirectory.path}/$filename',
+    );
+
+    return savedFile.path;
   }
 }
 
@@ -67,133 +162,116 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final usernameController = TextEditingController();
-  final passwordController = TextEditingController();
+  final username = TextEditingController();
+  final password = TextEditingController();
 
-  String selectedRole = 'Technician';
+  String role = 'Technician';
 
-  @override
-  void dispose() {
-    usernameController.dispose();
-    passwordController.dispose();
-    super.dispose();
+  void login() {
+    if (username.text.trim().isEmpty ||
+        password.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Username ও Password দিন'),
+        ),
+      );
+      return;
+    }
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => HomePage(
+          username: username.text.trim(),
+          role: role,
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-              
-                Image.asset(
-  'assets/quick_fix_logo.png',
-  width: 180,
-  height: 180,
-  fit: BoxFit.contain,
-),
-                const SizedBox(height: 16),
-                const Text(
-                  'QUICK FIX',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w900,
-                    color: ink,
-                    letterSpacing: 2,
-                  ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              Image.asset(
+                'assets/quick_fix_logo.png',
+                height: 145,
+                errorBuilder: (_, __, ___) =>
+                    const Icon(
+                  Icons.build_circle,
+                  size: 100,
+                  color: gold,
                 ),
-                const Text(
-                  'ENGINEERING',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: gold,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 5,
-                  ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'QUICK FIX ENGINEERING',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: ink,
                 ),
-                const SizedBox(height: 30),
-                const Text(
-                  'Sign in',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                  ),
+              ),
+              const SizedBox(height: 25),
+              TextField(
+                controller: username,
+                decoration: const InputDecoration(
+                  labelText: 'Username',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.person),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: usernameController,
-                  decoration: const InputDecoration(
-                    labelText: 'Username',
-                    border: OutlineInputBorder(),
-                  ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: password,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.lock),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: passwordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Password',
-                    border: OutlineInputBorder(),
-                  ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: role,
+                decoration: const InputDecoration(
+                  labelText: 'Select Role',
+                  border: OutlineInputBorder(),
                 ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  value: selectedRole,
-                  decoration: const InputDecoration(
-                    labelText: 'Role',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: roles.map((role) {
-                    return DropdownMenuItem(
-                      value: role,
-                      child: Text(role),
-                    );
-                  }).toList(),
-                  onChanged: (value) {
-                    if (value != null) {
-                      setState(() => selectedRole = value);
-                    }
-                  },
-                ),
-                const SizedBox(height: 18),
-                FilledButton(
+                items: roles.map((item) {
+                  return DropdownMenuItem(
+                    value: item,
+                    child: Text(item),
+                  );
+                }).toList(),
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => role = value);
+                  }
+                },
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: ink,
+                    backgroundColor: gold,
                     padding: const EdgeInsets.all(16),
                   ),
-                  onPressed: () {
-                    final name = usernameController.text.trim().isEmpty
-                        ? 'Team Member'
-                        : usernameController.text.trim();
-
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => HomePage(
-                          username: name,
-                          role: selectedRole,
-                        ),
-                      ),
-                    );
-                  },
+                  onPressed: login,
                   child: const Text('LOGIN'),
                 ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Demo prototype: secure login is not connected yet.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Colors.black54,
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Local Demo Login',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ],
           ),
         ),
       ),
@@ -202,285 +280,250 @@ class _LoginPageState extends State<LoginPage> {
 }
 
 class HomePage extends StatefulWidget {
+  final String username;
+  final String role;
+
   const HomePage({
     super.key,
     required this.username,
     required this.role,
   });
 
-  final String username;
-  final String role;
-
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
-  final List<Job> jobs = [];
+  List<Job> jobs = [];
+  bool loading = true;
+  int page = 0;
+
   final ImagePicker picker = ImagePicker();
 
-  int selectedTab = 0;
+  int get pending =>
+      jobs.where((j) => j.status == 'Pending').length;
 
-  int get pendingCount =>
-      jobs.where((job) => job.status != 'Complete').length;
+  int get running =>
+      jobs.where((j) => j.status == 'Running').length;
 
-  int get completedCount =>
-      jobs.where((job) => job.status == 'Complete').length;
+  int get completed =>
+      jobs.where((j) => j.status == 'Complete').length;
 
-  Future<void> _pickPhotos(
-    List<XFile> target,
-    StateSetter refresh,
+  @override
+  void initState() {
+    super.initState();
+    loadData();
+  }
+
+  Future<void> loadData() async {
+    final saved = await LocalStorage.loadJobs();
+    if (!mounted) return;
+
+    setState(() {
+      jobs = saved;
+      loading = false;
+    });
+  }
+
+  Future<void> saveData() async {
+    await LocalStorage.saveJobs(jobs);
+  }
+
+  String generateId() {
+    final now = DateTime.now();
+    final number = (jobs.length + 1)
+        .toString()
+        .padLeft(3, '0');
+
+    return 'QF-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-$number';
+  }
+
+  Future<void> addJob(
+    String equipment,
+    String location,
+    String priority,
+    String problem,
+    List<String> photos,
   ) async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt, color: gold),
-              title: const Text('Take Photo'),
-              onTap: () => Navigator.pop(context, ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library, color: gold),
-              title: const Text('Choose from Gallery'),
-              onTap: () => Navigator.pop(context, ImageSource.gallery),
-            ),
-          ],
-        ),
-      ),
+    final job = Job(
+      id: generateId(),
+      equipment: equipment,
+      location: location,
+      priority: priority,
+      problem: problem,
+      created: DateTime.now().toString(),
+      beforePhotos: photos,
     );
 
-    if (source == null) return;
+    setState(() {
+      jobs.insert(0, job);
+      page = 1;
+    });
 
+    await saveData();
+  }
+
+  Future<void> addPhotos(
+    Job job,
+    bool before,
+  ) async {
     try {
-      if (source == ImageSource.camera) {
-        final photo = await picker.pickImage(
-          source: ImageSource.camera,
-          imageQuality: 80,
+      final images = await picker.pickMultiImage();
+
+      if (images.isEmpty) return;
+
+      final savedPaths = <String>[];
+
+      for (final image in images) {
+        savedPaths.add(
+          await LocalStorage.savePhoto(image),
         );
-        if (photo != null) {
-          target.add(photo);
-        }
-      } else {
-        final photos = await picker.pickMultiImage(
-          imageQuality: 80,
-        );
-        target.addAll(photos);
       }
 
-      refresh(() {});
-    } catch (e) {
+      setState(() {
+        if (before) {
+          job.beforePhotos.addAll(savedPaths);
+        } else {
+          job.afterPhotos.addAll(savedPaths);
+        }
+      });
+
+      await saveData();
+    } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Photo error: $e')),
+        SnackBar(content: Text('Photo Error: $error')),
       );
     }
   }
 
-  Widget _photoSection(
-    String title,
-    List<XFile> photos,
-    VoidCallback onAdd,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '$title (${photos.length})',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: gold,
-                ),
-              ),
-            ),
-            TextButton.icon(
-              onPressed: onAdd,
-              icon: const Icon(Icons.add_a_photo),
-              label: const Text('Add Photo'),
-            ),
-          ],
-        ),
-        if (photos.isEmpty)
-          const Text(
-            'No photos added.',
-            style: TextStyle(color: Colors.black54),
-          )
-        else
-          SizedBox(
-            height: 100,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: photos.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                return Stack(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.file(
-                        File(photos[index].path),
-                        width: 100,
-                        height: 100,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    Positioned(
-                      right: 2,
-                      top: 2,
-                      child: InkWell(
-                        onTap: () {
-                          photos.removeAt(index);
-                          setState(() {});
-                        },
-                        child: const CircleAvatar(
-                          radius: 13,
-                          backgroundColor: Colors.black87,
-                          child: Icon(
-                            Icons.close,
-                            color: Colors.white,
-                            size: 16,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-      ],
-    );
+  Future<void> receiveJob(Job job) async {
+    if (job.status != 'Pending') return;
+
+    setState(() {
+      job.status = 'Running';
+      job.technician = widget.username;
+    });
+
+    await saveData();
   }
 
-  Widget _photoViewer(String title, List<XFile> photos) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '$title (${photos.length})',
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-            color: gold,
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (photos.isEmpty)
-          const Text('No photos available.')
-        else
-          SizedBox(
-            height: 120,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: photos.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                return GestureDetector(
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => Scaffold(
-                          appBar: AppBar(),
-                          body: Center(
-                            child: InteractiveViewer(
-                              child: Image.file(
-                                File(photos[index].path),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      File(photos[index].path),
-                      width: 120,
-                      height: 120,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-      ],
-    );
+  Future<void> finishJob(
+    Job job,
+    String work,
+  ) async {
+    setState(() {
+      job.status = 'Complete';
+      job.workDone = work;
+    });
+
+    await saveData();
   }
 
   @override
   Widget build(BuildContext context) {
-    final pages = <Widget>[
-      _buildDashboard(),
-      _buildJobList(
-        'Pending Jobs',
-        jobs.where((job) => job.status != 'Complete').toList(),
-      ),
-      _buildJobList(
-        'Complete Jobs',
-        jobs.where((job) => job.status == 'Complete').toList(),
-      ),
-      _buildJobList('Job History', jobs),
+    if (loading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final pages = [
+      dashboard(),
+      jobList('Pending'),
+      jobList('Running'),
+      jobList('Complete'),
+      historyPage(),
     ];
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'QUICK FIX ENGINEERING',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
+        backgroundColor: ink,
+        foregroundColor: Colors.white,
+        title: const Text('QUICK FIX ENGINEERING'),
         actions: [
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'Logout') {
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: loadData,
+          ),
+        ],
+      ),
+      drawer: Drawer(
+        child: ListView(
+          children: [
+            DrawerHeader(
+              decoration: const BoxDecoration(color: ink),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.build_circle,
+                    color: gold,
+                    size: 48,
+                  ),
+                  const Spacer(),
+                  const Text(
+                    'QUICK FIX ENGINEERING',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    '${widget.username} • ${widget.role}',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            menu(Icons.home, 'Dashboard', 0),
+            menu(Icons.pending_actions, 'Pending Jobs', 1),
+            menu(Icons.engineering, 'Running Jobs', 2),
+            menu(Icons.task_alt, 'Completed Jobs', 3),
+            menu(Icons.history, 'Job History', 4),
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('Logout'),
+              onTap: () {
                 Navigator.pushReplacement(
                   context,
                   MaterialPageRoute(
                     builder: (_) => const LoginPage(),
                   ),
                 );
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'Logout',
-                child: Text('Logout'),
-              ),
-            ],
-          ),
-        ],
+              },
+            ),
+          ],
+        ),
       ),
-      body: pages[selectedTab],
-      floatingActionButton: selectedTab == 0
+      body: pages[page],
+      floatingActionButton: page == 0
           ? FloatingActionButton.extended(
-              backgroundColor: ink,
-              foregroundColor: Colors.white,
-              onPressed: _showNewComplaint,
+              backgroundColor: gold,
+              onPressed: newJob,
               icon: const Icon(Icons.add),
-              label: const Text('NEW COMPLAINT'),
+              label: const Text('New Complaint'),
             )
           : null,
       bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedTab,
+        selectedIndex: page,
         onDestinationSelected: (value) {
-          setState(() => selectedTab = value);
+          setState(() => page = value);
         },
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.home_outlined),
+            icon: Icon(Icons.home),
             label: 'Home',
           ),
           NavigationDestination(
             icon: Icon(Icons.pending_actions),
             label: 'Pending',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.engineering),
+            label: 'Running',
           ),
           NavigationDestination(
             icon: Icon(Icons.task_alt),
@@ -495,491 +538,450 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildDashboard() {
+  Widget menu(
+    IconData icon,
+    String title,
+    int index,
+  ) {
+    return ListTile(
+      leading: Icon(icon, color: gold),
+      title: Text(title),
+      onTap: () {
+        Navigator.pop(context);
+        setState(() => page = index);
+      },
+    );
+  }
+
+  Widget dashboard() {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
+        Text(
+          'Welcome, ${widget.username}',
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
             color: ink,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Row(
-            children: [
-              const CircleAvatar(
-                backgroundColor: gold,
-                child: Icon(Icons.engineering, color: ink),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Welcome, ${widget.username}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      widget.role,
-                      style: const TextStyle(color: Colors.white70),
-                    ),
-                  ],
-                ),
-              ),
-            ],
           ),
         ),
-        const SizedBox(height: 16),
-        Row(
+        Text(widget.role),
+        const SizedBox(height: 20),
+        GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: 2,
+          childAspectRatio: 1.5,
           children: [
-            Expanded(
-              child: _statCard('TOTAL JOBS', jobs.length, Icons.assignment),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _statCard('PENDING', pendingCount, Icons.pending_actions),
-            ),
+            summary('Total Jobs', jobs.length, Colors.blue),
+            summary('Pending', pending, Colors.red),
+            summary('Running', running, gold),
+            summary('Complete', completed, Colors.green),
           ],
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _statCard('COMPLETED', completedCount, Icons.check_circle),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _statCard(
-                'RUNNING',
-                jobs.where((job) => job.status == 'Running').length,
-                Icons.autorenew,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 20),
         const Text(
-          'RECENT JOBS',
+          'Recent Jobs',
           style: TextStyle(
-            fontWeight: FontWeight.w900,
-            letterSpacing: 1,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
           ),
         ),
-        const SizedBox(height: 8),
-        if (jobs.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(22),
-            child: Text(
-              'No jobs yet. Tap NEW COMPLAINT to create the first job.',
-              textAlign: TextAlign.center,
-            ),
-          )
-        else
-          ...jobs.reversed.take(4).map(_jobCard),
+        ...jobs.take(3).map(jobCard),
       ],
     );
   }
 
-  Widget _statCard(String label, int value, IconData icon) {
+  Widget summary(
+    String title,
+    int count,
+    Color color,
+  ) {
     return Card(
-      color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: gold),
-            const SizedBox(height: 8),
-            Text(
-              '$value',
-              style: const TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w900,
-              ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            '$count',
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+              color: color,
             ),
-            Text(label, style: const TextStyle(fontSize: 11)),
-          ],
+          ),
+          Text(title),
+        ],
+      ),
+    );
+  }
+
+  void newJob() {
+    final equipment = TextEditingController();
+    final location = TextEditingController();
+    final problem = TextEditingController();
+
+    String priority = 'Normal';
+    final photos = <String>[];
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StatefulBuilder(
+          builder: (context, refresh) {
+            return Scaffold(
+              appBar: AppBar(
+                title: const Text('New Job Card'),
+              ),
+              body: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  TextField(
+                    controller: equipment,
+                    decoration: const InputDecoration(
+                      labelText: 'Equipment Name',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: location,
+                    decoration: const InputDecoration(
+                      labelText: 'Location',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: priority,
+                    decoration: const InputDecoration(
+                      labelText: 'Priority',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      'Low',
+                      'Normal',
+                      'High',
+                      'Emergency',
+                    ].map((value) {
+                      return DropdownMenuItem(
+                        value: value,
+                        child: Text(value),
+                      );
+                    }).toList(),
+                    onChanged: (value) {
+                      if (value != null) {
+                        refresh(() => priority = value);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: problem,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: 'Problem Description',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 15),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final images =
+                          await picker.pickMultiImage();
+
+                      for (final image in images) {
+                        photos.add(
+                          await LocalStorage.savePhoto(image),
+                        );
+                      }
+
+                      refresh(() {});
+                    },
+                    icon: const Icon(Icons.camera_alt),
+                    label: Text(
+                      'Before Photos (${photos.length})',
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: gold,
+                      padding: const EdgeInsets.all(16),
+                    ),
+                    onPressed: () async {
+                      if (equipment.text.trim().isEmpty ||
+                          problem.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Equipment ও Problem লিখুন',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+
+                      await addJob(
+                        equipment.text.trim(),
+                        location.text.trim(),
+                        priority,
+                        problem.text.trim(),
+                        photos,
+                      );
+
+                      if (context.mounted) {
+                        Navigator.pop(context);
+                      }
+                    },
+                    child: const Text('SUBMIT JOB'),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildJobList(String title, List<Job> list) {
+  Widget jobList(String status) {
+    final filtered = jobs
+        .where((job) => job.status == status)
+        .toList();
+
+    if (filtered.isEmpty) {
+      return Center(child: Text('No $status Jobs'));
+    }
+
     return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (list.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(28),
-            child: Text(
-              'No records found.',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ...list.reversed.map(_jobCard),
-      ],
+      padding: const EdgeInsets.all(12),
+      children: filtered.map(jobCard).toList(),
     );
   }
 
-  Widget _jobCard(Job job) {
-    final Color statusColor = job.status == 'Complete'
+  Widget jobCard(Job job) {
+    final color = job.status == 'Complete'
         ? Colors.green
         : job.status == 'Running'
             ? gold
             : Colors.red;
 
     return Card(
-      color: Colors.white,
-      child: ListTile(
-        onTap: () => _showJobDetails(job),
-        leading: CircleAvatar(
-          backgroundColor: statusColor.withValues(alpha: 0.15),
-          child: Icon(Icons.build_outlined, color: statusColor),
-        ),
-        title: Text(
-          '${job.id} • ${job.equipment}',
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        subtitle: Text(
-          '${job.problem}\n${job.created}\n'
-          'Before: ${job.beforePhotos.length} | After: ${job.afterPhotos.length}',
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: Text(
-          job.status,
-          style: TextStyle(
-            color: statusColor,
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-          ),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    job.id,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Chip(
+                  backgroundColor: color,
+                  label: Text(
+                    job.status,
+                    style: const TextStyle(
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Text('Equipment: ${job.equipment}'),
+            Text('Location: ${job.location}'),
+            Text('Priority: ${job.priority}'),
+            Text('Problem: ${job.problem}'),
+            Text('Date: ${job.created}'),
+            if (job.technician.isNotEmpty)
+              Text('Technician: ${job.technician}'),
+            if (job.workDone.isNotEmpty)
+              Text('Work Done: ${job.workDone}'),
+            const SizedBox(height: 10),
+            photoSection('Before Photos', job.beforePhotos),
+            photoSection('After Photos', job.afterPhotos),
+            if (job.status == 'Pending')
+              FilledButton(
+                onPressed: () => receiveJob(job),
+                child: const Text('Receive Job'),
+              ),
+            if (job.status == 'Running' &&
+                job.technician == widget.username)
+              Column(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => addPhotos(job, false),
+                    icon: const Icon(Icons.add_a_photo),
+                    label: const Text('Add After Photos'),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.green,
+                    ),
+                    onPressed: () => showComplete(job),
+                    child: const Text('Complete Job'),
+                  ),
+                ],
+              ),
+            if (job.status == 'Running' &&
+                job.technician != widget.username)
+              Text('Assigned to ${job.technician}'),
+          ],
         ),
       ),
     );
   }
 
-  Future<void> _showNewComplaint() async {
-    final equipmentController = TextEditingController();
-    final locationController = TextEditingController();
-    final problemController = TextEditingController();
-
-    final List<XFile> beforePhotos = [];
-    String priority = 'Normal';
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                18,
-                20,
-                18,
-                MediaQuery.of(context).viewInsets.bottom + 20,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'NEW COMPLAINT',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: equipmentController,
-                      decoration: const InputDecoration(
-                        labelText: 'Equipment name',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: locationController,
-                      decoration: const InputDecoration(
-                        labelText: 'Location',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      value: priority,
-                      decoration: const InputDecoration(
-                        labelText: 'Priority',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: ['Low', 'Normal', 'High', 'Emergency']
-                          .map(
-                            (item) => DropdownMenuItem(
-                              value: item,
-                              child: Text(item),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setSheetState(() => priority = value);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: problemController,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'Complaint details',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    _photoSection(
-                      'BEFORE PHOTOS',
-                      beforePhotos,
-                      () => _pickPhotos(beforePhotos, setSheetState),
-                    ),
-                    const SizedBox(height: 14),
-                    FilledButton(
-                      onPressed: () {
-                        if (equipmentController.text.trim().isEmpty ||
-                            problemController.text.trim().isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Equipment and complaint details are required.',
-                              ),
-                            ),
-                          );
-                          return;
-                        }
-
-                        final now = DateTime.now();
-                        final jobId =
-                            'QF-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${(jobs.length + 1).toString().padLeft(3, '0')}';
-
-                        final job = Job(
-                          id: jobId,
-                          equipment: equipmentController.text.trim(),
-                          location: locationController.text.trim(),
-                          priority: priority,
-                          problem: problemController.text.trim(),
-                          created: now.toLocal().toString().substring(0, 16),
-                        );
-
-                        job.beforePhotos.addAll(beforePhotos);
-
-                        setState(() => jobs.add(job));
-                        Navigator.pop(sheetContext);
-                      },
-                      style: FilledButton.styleFrom(backgroundColor: ink),
-                      child: const Text('SUBMIT COMPLAINT'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-
-    equipmentController.dispose();
-    locationController.dispose();
-    problemController.dispose();
-  }
-
-  Future<void> _showJobDetails(Job job) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                18,
-                20,
-                18,
-                MediaQuery.of(context).viewInsets.bottom + 20,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      job.id,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    Text('${job.equipment} • ${job.location}'),
-                    const SizedBox(height: 8),
-                    Text('Priority: ${job.priority}'),
-                    Text('Status: ${job.status}'),
-                    const Divider(height: 24),
-                    const Text(
-                      'COMPLAINT',
-                      style: TextStyle(
-                        color: gold,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(job.problem),
-                    const SizedBox(height: 8),
-                    Text('Created: ${job.created}'),
-                    if (job.technician.isNotEmpty)
-                      Text('Received by: ${job.technician}'),
-                    const SizedBox(height: 14),
-                    _photoViewer('BEFORE PHOTOS', job.beforePhotos),
-                    const SizedBox(height: 14),
-                    _photoViewer('AFTER PHOTOS', job.afterPhotos),
-                    if (job.workDone.isNotEmpty) ...[
-                      const Divider(height: 24),
-                      const Text(
-                        'WORK DONE',
-                        style: TextStyle(
-                          color: gold,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(job.workDone),
-                    ],
-                    const SizedBox(height: 16),
-                    if (job.status == 'Pending')
-                      FilledButton(
-                        onPressed: () {
-                          setState(() {
-                            job.technician = widget.username;
-                            job.status = 'Running';
-                          });
-                          setSheetState(() {});
-                        },
-                        style: FilledButton.styleFrom(backgroundColor: ink),
-                        child: const Text('RECEIVE JOB'),
-                      ),
-                    if (job.status == 'Running' &&
-                        job.technician == widget.username)
-                      OutlinedButton.icon(
-                        onPressed: () => _completeJob(job, setSheetState),
-                        icon: const Icon(Icons.check_circle_outline),
-                        label: const Text('COMPLETE JOB'),
-                      ),
-                    if (job.status == 'Running' &&
-                        job.technician != widget.username)
-                      const Text(
-                        'This job is assigned to another technician.',
-                        style: TextStyle(color: Colors.red),
-                      ),
-                    if (job.status == 'Complete')
-                      const Text(
-                        'Job completed.',
-                        style: TextStyle(
-                          color: Colors.green,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+  Widget photoSection(
+    String title,
+    List<String> paths,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$title (${paths.length})',
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        if (paths.isNotEmpty)
+          SizedBox(
+            height: 85,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: paths.map((path) {
+                return Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Image.file(
+                    File(path),
+                    width: 85,
+                    height: 85,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.broken_image),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+      ],
     );
   }
 
-  Future<void> _completeJob(
-    Job job,
-    StateSetter setSheetState,
-  ) async {
-    final workController = TextEditingController(text: job.workDone);
-    final List<XFile> afterPhotos = List<XFile>.from(job.afterPhotos);
+  void showComplete(Job job) {
+    final work = TextEditingController();
 
-    final result = await showDialog<bool>(
+    showDialog(
       context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Text('Complete Job'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      controller: workController,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'Work done details',
-                        border: OutlineInputBorder(),
+      builder: (_) => AlertDialog(
+        title: const Text('Complete Job'),
+        content: TextField(
+          controller: work,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            labelText: 'Work Done Description',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              if (work.text.trim().isEmpty) return;
+
+              await finishJob(job, work.text.trim());
+
+              if (context.mounted) {
+                Navigator.pop(context);
+              }
+            },
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget historyPage() {
+    return HistoryView(jobs: jobs);
+  }
+}
+
+class HistoryView extends StatefulWidget {
+  final List<Job> jobs;
+
+  const HistoryView({
+    super.key,
+    required this.jobs,
+  });
+
+  @override
+  State<HistoryView> createState() => _HistoryViewState();
+}
+
+class _HistoryViewState extends State<HistoryView> {
+  String search = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = widget.jobs.where((job) {
+      final content =
+          '${job.id} ${job.equipment} ${job.problem} ${job.technician}'
+              .toLowerCase();
+
+      return content.contains(search.toLowerCase());
+    }).toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: TextField(
+            decoration: const InputDecoration(
+              hintText: 'Search Job ID / Equipment / Problem',
+              prefixIcon: Icon(Icons.search),
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (value) {
+              setState(() => search = value);
+            },
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? const Center(child: Text('No Job History'))
+              : ListView.builder(
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final job = filtered[index];
+
+                    return Card(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    _photoSection(
-                      'AFTER PHOTOS',
-                      afterPhotos,
-                      () => _pickPhotos(afterPhotos, setDialogState),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext, false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    if (workController.text.trim().isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Please enter work done details.'),
+                      child: ListTile(
+                        title: Text(job.id),
+                        subtitle: Text(
+                          '${job.equipment}\n${job.status} • ${job.problem}',
                         ),
-                      );
-                      return;
-                    }
-                    Navigator.pop(dialogContext, true);
+                        isThreeLine: true,
+                      ),
+                    );
                   },
-                  child: const Text('SAVE & COMPLETE'),
                 ),
-              ],
-            );
-          },
-        );
-      },
+        ),
+      ],
     );
-
-    if (result == true) {
-      setState(() {
-        job.workDone = workController.text.trim();
-        job.afterPhotos
-          ..clear()
-          ..addAll(afterPhotos);
-        job.status = 'Complete';
-      });
-      setSheetState(() {});
-    }
-
-    workController.dispose();
   }
 }
