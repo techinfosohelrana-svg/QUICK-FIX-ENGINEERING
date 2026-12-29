@@ -89,7 +89,13 @@ class _LoginPageState extends State<LoginPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.build_circle, size: 76, color: gold),
+              
+                Image.asset(
+  'assets/quick_fix_logo.png',
+  width: 180,
+  height: 180,
+  fit: BoxFit.contain,
+),
                 const SizedBox(height: 16),
                 const Text(
                   'QUICK FIX',
