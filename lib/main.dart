@@ -24,6 +24,8 @@ const roles = [
   'Technician',
 ];
 
+// ================= JOB MODEL =================
+
 class Job {
   String id;
   String equipment;
@@ -77,13 +79,18 @@ class Job {
       technician: json['technician'] ?? '',
       workDone: json['workDone'] ?? '',
       status: json['status'] ?? 'Pending',
-      beforePhotos: List<String>.from(json['beforePhotos'] ?? []),
-      afterPhotos: List<String>.from(json['afterPhotos'] ?? []),
+      beforePhotos:
+          List<String>.from(json['beforePhotos'] ?? []),
+      afterPhotos:
+          List<String>.from(json['afterPhotos'] ?? []),
     );
   }
 }
 
+// ================= LOCAL STORAGE =================
+
 class JobStorage {
+  // পুরোনো Storage Key পরিবর্তন করবেন না।
   static const String storageKey = 'quick_fix_jobs';
 
   static Future<List<Job>> load() async {
@@ -95,10 +102,11 @@ class JobStorage {
     try {
       final List data = jsonDecode(saved);
       return data
-          .map((item) => Job.fromJson(
-              Map<String, dynamic>.from(item)))
+          .map((item) =>
+              Job.fromJson(Map<String, dynamic>.from(item)))
           .toList();
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Load error: $e');
       return [];
     }
   }
@@ -106,11 +114,19 @@ class JobStorage {
   static Future<void> save(List<Job> jobs) async {
     final prefs = await SharedPreferences.getInstance();
     final data = jobs.map((job) => job.toJson()).toList();
-    await prefs.setString(storageKey, jsonEncode(data));
+
+    final success =
+        await prefs.setString(storageKey, jsonEncode(data));
+
+    if (!success) {
+      throw Exception('Could not save jobs');
+    }
   }
 
   static Future<String> savePhoto(XFile photo) async {
     final directory = await getApplicationDocumentsDirectory();
+
+    // পুরোনো Photo Folder একই রাখা হয়েছে।
     final photoDirectory =
         Directory('${directory.path}/quick_fix_photos');
 
@@ -121,12 +137,14 @@ class JobStorage {
     final fileName =
         '${DateTime.now().microsecondsSinceEpoch}_${photo.name}';
 
-    final savedFile =
-        await File(photo.path).copy('${photoDirectory.path}/$fileName');
+    final savedFile = await File(photo.path)
+        .copy('${photoDirectory.path}/$fileName');
 
     return savedFile.path;
   }
 }
+
+// ================= APP =================
 
 class QuickFixApp extends StatelessWidget {
   const QuickFixApp({super.key});
@@ -149,7 +167,9 @@ class QuickFixApp extends StatelessWidget {
             backgroundColor: gold,
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(
-                horizontal: 18, vertical: 13),
+              horizontal: 18,
+              vertical: 13,
+            ),
           ),
         ),
       ),
@@ -157,6 +177,8 @@ class QuickFixApp extends StatelessWidget {
     );
   }
 }
+
+// ================= LOGIN PAGE =================
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -211,8 +233,11 @@ class _LoginPageState extends State<LoginPage> {
               padding: const EdgeInsets.all(22),
               child: Column(
                 children: [
-                  const Icon(Icons.build_circle,
-                      size: 75, color: gold),
+                  const Icon(
+                    Icons.build_circle,
+                    size: 75,
+                    color: gold,
+                  ),
                   const SizedBox(height: 12),
                   const Text(
                     'QUICK FIX ENGINEERING',
@@ -256,7 +281,9 @@ class _LoginPageState extends State<LoginPage> {
                       );
                     }).toList(),
                     onChanged: (v) {
-                      if (v != null) setState(() => role = v);
+                      if (v != null) {
+                        setState(() => role = v);
+                      }
                     },
                   ),
                   const SizedBox(height: 22),
@@ -282,6 +309,8 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 }
+
+// ================= HOME PAGE =================
 
 class HomePage extends StatefulWidget {
   final String username;
@@ -309,18 +338,32 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> loadJobs() async {
-    final data = await JobStorage.load();
-    if (!mounted) return;
+    try {
+      final data = await JobStorage.load();
 
-    setState(() {
-      jobs = data;
-      loading = false;
-    });
+      if (!mounted) return;
+
+      setState(() {
+        jobs = data;
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => loading = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Load error: $e')),
+      );
+    }
   }
 
   Future<void> saveJobs() async {
     await JobStorage.save(jobs);
-    if (mounted) setState(() {});
+
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   int count(String status) {
@@ -358,14 +401,28 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> completeJob(Job job, String work) async {
-    if (work.trim().isEmpty) return;
+    if (work.trim().isEmpty) {
+      throw Exception('Work description is empty');
+    }
+
+    final oldStatus = job.status;
+    final oldWork = job.workDone;
 
     setState(() {
       job.status = 'Complete';
       job.workDone = work.trim();
     });
 
-    await saveJobs();
+    try {
+      await saveJobs();
+    } catch (e) {
+      // Save ব্যর্থ হলে আগের Status ফিরিয়ে দেবে।
+      job.status = oldStatus;
+      job.workDone = oldWork;
+
+      if (mounted) setState(() {});
+      rethrow;
+    }
   }
 
   Future<void> addPhotos(Job job, bool before) async {
@@ -375,21 +432,29 @@ class _HomePageState extends State<HomePage> {
 
       if (photos.isEmpty) return;
 
+      final savedPaths = <String>[];
+
       for (final photo in photos) {
         final path = await JobStorage.savePhoto(photo);
+        savedPaths.add(path);
+      }
 
-        if (before) {
-          job.beforePhotos.add(path);
-        } else {
-          job.afterPhotos.add(path);
-        }
+      if (before) {
+        job.beforePhotos.addAll(savedPaths);
+      } else {
+        job.afterPhotos.addAll(savedPaths);
       }
 
       await saveJobs();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Photo saved')),
+          SnackBar(
+            content: Text(
+              '${savedPaths.length} photo(s) saved successfully',
+            ),
+            backgroundColor: Colors.green,
+          ),
         );
       }
     } catch (e) {
@@ -401,59 +466,114 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  void showCompleteDialog(Job job) {
+  // ================= COMPLETE JOB DIALOG =================
+
+  Future<void> showCompleteDialog(Job job) async {
     final controller = TextEditingController();
+    bool completed = false;
+    bool saving = false;
 
-    showDialog(
+    await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Complete Job'),
-          content: TextField(
-            controller: controller,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Work Done Description',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (controller.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Write work details first'),
-                    ),
-                  );
-                  return;
-                }
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              title: const Text('Complete Job'),
+              content: TextField(
+                controller: controller,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Work Done Description',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          if (controller.text.trim().isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Write work details first',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
 
-                try {
-                  await completeJob(job, controller.text);
+                          setDialogState(() => saving = true);
 
-                  if (dialogContext.mounted) {
-                    Navigator.pop(dialogContext);
-                  }
-                } catch (e) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Save error: $e')),
-                    );
-                  }
-                }
-              },
-              child: const Text('Submit'),
-            ),
-          ],
+                          try {
+                            await completeJob(
+                              job,
+                              controller.text,
+                            );
+
+                            completed = true;
+
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
+                          } catch (e) {
+                            if (dialogContext.mounted) {
+                              setDialogState(() => saving = false);
+                            }
+
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Save error: $e'),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  child: saving
+                      ? const SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Submit'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
+
+    controller.dispose();
+
+    // Dialog বন্ধ হওয়ার পর Job Details Page-ও বন্ধ হবে।
+    if (completed && mounted) {
+      Navigator.of(context).pop();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Job completed successfully!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    }
   }
+
+  // ================= OPEN JOB =================
 
   void openJob(Job job) {
     Navigator.push(
@@ -469,7 +589,9 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     ).then((_) {
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {});
+      }
     });
   }
 
@@ -492,6 +614,8 @@ class _HomePageState extends State<HomePage> {
 
     return [];
   }
+
+  // ================= SUMMARY CARD =================
 
   Widget summaryCard(
     String title,
@@ -530,6 +654,8 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  // ================= JOB LIST =================
+
   Widget jobList() {
     final list = visibleJobs;
 
@@ -537,7 +663,10 @@ class _HomePageState extends State<HomePage> {
       return const Center(
         child: Text(
           'No jobs found',
-          style: TextStyle(fontSize: 16, color: Colors.grey),
+          style: TextStyle(
+            fontSize: 16,
+            color: Colors.grey,
+          ),
         ),
       );
     }
@@ -554,11 +683,16 @@ class _HomePageState extends State<HomePage> {
             onTap: () => openJob(job),
             leading: CircleAvatar(
               backgroundColor: statusColor(job.status),
-              child: const Icon(Icons.build, color: Colors.white),
+              child: const Icon(
+                Icons.build,
+                color: Colors.white,
+              ),
             ),
             title: Text(
               job.equipment,
-              style: const TextStyle(fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+              ),
             ),
             subtitle: Text(
               'ID: ${job.id}\n'
@@ -567,12 +701,17 @@ class _HomePageState extends State<HomePage> {
               '${job.technician.isEmpty ? '' : 'Technician: ${job.technician}'}',
             ),
             isThreeLine: true,
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+            trailing: const Icon(
+              Icons.arrow_forward_ios,
+              size: 16,
+            ),
           ),
         );
       },
     );
   }
+
+  // ================= HOME BUILD =================
 
   @override
   Widget build(BuildContext context) {
@@ -600,8 +739,11 @@ class _HomePageState extends State<HomePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Icon(Icons.build_circle,
-                      color: gold, size: 48),
+                  Icon(
+                    Icons.build_circle,
+                    color: gold,
+                    size: 48,
+                  ),
                   SizedBox(height: 8),
                   Text(
                     'QUICK FIX ENGINEERING',
@@ -621,7 +763,9 @@ class _HomePageState extends State<HomePage> {
             const Divider(),
             ListTile(
               leading: const Icon(Icons.person),
-              title: Text('${widget.username} (${widget.role})'),
+              title: Text(
+                '${widget.username} (${widget.role})',
+              ),
             ),
             ListTile(
               leading: const Icon(Icons.logout),
@@ -644,16 +788,16 @@ class _HomePageState extends State<HomePage> {
           : currentPage == 'Home'
               ? dashboard()
               : jobList(),
-      floatingActionButton: currentPage == 'Home' ||
-              currentPage == 'Pending'
-          ? FloatingActionButton.extended(
-              backgroundColor: gold,
-              foregroundColor: Colors.white,
-              onPressed: addJob,
-              icon: const Icon(Icons.add),
-              label: const Text('New Complaint'),
-            )
-          : null,
+      floatingActionButton:
+          currentPage == 'Home' || currentPage == 'Pending'
+              ? FloatingActionButton.extended(
+                  backgroundColor: gold,
+                  foregroundColor: Colors.white,
+                  onPressed: addJob,
+                  icon: const Icon(Icons.add),
+                  label: const Text('New Complaint'),
+                )
+              : null,
     );
   }
 
@@ -665,6 +809,8 @@ class _HomePageState extends State<HomePage> {
       onTap: () => openPage(page),
     );
   }
+
+  // ================= DASHBOARD =================
 
   Widget dashboard() {
     return ListView(
@@ -688,7 +834,9 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 6),
                 Text(
                   '${widget.username} • ${widget.role}',
-                  style: const TextStyle(color: Colors.white70),
+                  style: const TextStyle(
+                    color: Colors.white70,
+                  ),
                 ),
               ],
             ),
@@ -768,11 +916,16 @@ class _HomePageState extends State<HomePage> {
         onTap: action,
         leading: Icon(icon, color: gold),
         title: Text(title),
-        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+        trailing: const Icon(
+          Icons.arrow_forward_ios,
+          size: 16,
+        ),
       ),
     );
   }
 }
+
+// ================= STATUS COLOR =================
 
 Color statusColor(String status) {
   switch (status) {
@@ -784,6 +937,8 @@ Color statusColor(String status) {
       return Colors.red;
   }
 }
+
+// ================= NEW JOB PAGE =================
 
 class NewJobPage extends StatefulWidget {
   const NewJobPage({super.key});
@@ -799,11 +954,14 @@ class _NewJobPageState extends State<NewJobPage> {
 
   String priority = 'Normal';
   List<String> photos = [];
+  bool saving = false;
 
   Future<void> addPhoto() async {
     try {
       final picker = ImagePicker();
       final selected = await picker.pickMultiImage();
+
+      if (selected.isEmpty) return;
 
       for (final photo in selected) {
         photos.add(await JobStorage.savePhoto(photo));
@@ -820,6 +978,8 @@ class _NewJobPageState extends State<NewJobPage> {
   }
 
   void submit() {
+    if (saving) return;
+
     if (equipment.text.trim().isEmpty ||
         location.text.trim().isEmpty ||
         problem.text.trim().isEmpty) {
@@ -830,6 +990,8 @@ class _NewJobPageState extends State<NewJobPage> {
       );
       return;
     }
+
+    setState(() => saving = true);
 
     final now = DateTime.now();
 
@@ -857,7 +1019,9 @@ class _NewJobPageState extends State<NewJobPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('New Complaint')),
+      appBar: AppBar(
+        title: const Text('New Complaint'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -884,13 +1048,17 @@ class _NewJobPageState extends State<NewJobPage> {
               border: OutlineInputBorder(),
             ),
             items: ['Low', 'Normal', 'High', 'Emergency']
-                .map((p) => DropdownMenuItem(
-                      value: p,
-                      child: Text(p),
-                    ))
+                .map(
+                  (p) => DropdownMenuItem(
+                    value: p,
+                    child: Text(p),
+                  ),
+                )
                 .toList(),
             onChanged: (v) {
-              if (v != null) setState(() => priority = v);
+              if (v != null) {
+                setState(() => priority = v);
+              }
             },
           ),
           const SizedBox(height: 12),
@@ -906,11 +1074,13 @@ class _NewJobPageState extends State<NewJobPage> {
           OutlinedButton.icon(
             onPressed: addPhoto,
             icon: const Icon(Icons.add_a_photo),
-            label: Text('Add Before Photos (${photos.length})'),
+            label: Text(
+              'Add Before Photos (${photos.length})',
+            ),
           ),
           const SizedBox(height: 18),
           FilledButton.icon(
-            onPressed: submit,
+            onPressed: saving ? null : submit,
             icon: const Icon(Icons.save),
             label: const Text('SUBMIT COMPLAINT'),
           ),
@@ -920,13 +1090,15 @@ class _NewJobPageState extends State<NewJobPage> {
   }
 }
 
+// ================= JOB DETAILS PAGE =================
+
 class JobDetailsPage extends StatefulWidget {
   final Job job;
   final String username;
   final Future<void> Function() onReceive;
-  final VoidCallback onComplete;
-  final VoidCallback onAddBefore;
-  final VoidCallback onAddAfter;
+  final Future<void> Function() onComplete;
+  final Future<void> Function() onAddBefore;
+  final Future<void> Function() onAddAfter;
 
   const JobDetailsPage({
     super.key,
@@ -939,11 +1111,15 @@ class JobDetailsPage extends StatefulWidget {
   });
 
   @override
-  State<JobDetailsPage> createState() => _JobDetailsPageState();
+  State<JobDetailsPage> createState() =>
+      _JobDetailsPageState();
 }
 
 class _JobDetailsPageState extends State<JobDetailsPage> {
   bool receiving = false;
+  bool uploading = false;
+
+  // ================= PHOTO SECTION =================
 
   Widget photoSection(String title, List<String> paths) {
     return Column(
@@ -961,7 +1137,7 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
           const Text('No photos added')
         else
           SizedBox(
-            height: 95,
+            height: 100,
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: paths.map((path) {
@@ -970,11 +1146,14 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: file.existsSync()
-                      ? Image.file(
-                          file,
-                          width: 100,
-                          height: 90,
-                          fit: BoxFit.cover,
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.file(
+                            file,
+                            width: 110,
+                            height: 95,
+                            fit: BoxFit.cover,
+                          ),
                         )
                       : const SizedBox(
                           width: 100,
@@ -988,13 +1167,17 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
     );
   }
 
+  // ================= BUILD =================
+
   @override
   Widget build(BuildContext context) {
     final job = widget.job;
     final isAssigned = job.technician == widget.username;
 
     return Scaffold(
-      appBar: AppBar(title: Text('Job ${job.id}')),
+      appBar: AppBar(
+        title: Text('Job ${job.id}'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1026,7 +1209,9 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
                   const Divider(),
                   const Text(
                     'Problem Description',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const SizedBox(height: 5),
                   Text(job.problem),
@@ -1035,7 +1220,10 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
             ),
           ),
           const SizedBox(height: 15),
+
+          // Before Photos
           photoSection('Before Photos', job.beforePhotos),
+
           if (job.status == 'Pending') ...[
             const SizedBox(height: 12),
             FilledButton.icon(
@@ -1043,22 +1231,67 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
                   ? null
                   : () async {
                       setState(() => receiving = true);
-                      await widget.onReceive();
-                      if (mounted) setState(() {});
+
+                      try {
+                        await widget.onReceive();
+
+                        if (mounted) {
+                          setState(() {});
+                        }
+                      } finally {
+                        if (mounted) {
+                          setState(() => receiving = false);
+                        }
+                      }
                     },
               icon: const Icon(Icons.play_arrow),
-              label: const Text('RECEIVE JOB'),
+              label: Text(
+                receiving ? 'Receiving...' : 'RECEIVE JOB',
+              ),
             ),
           ],
+
+          // Running Job
           if (job.status == 'Running' && isAssigned) ...[
             const SizedBox(height: 18),
+
             photoSection('After Photos', job.afterPhotos),
+
             OutlinedButton.icon(
-              onPressed: widget.onAddAfter,
-              icon: const Icon(Icons.add_a_photo),
-              label: const Text('Add After Photos'),
+              onPressed: uploading
+                  ? null
+                  : () async {
+                      setState(() => uploading = true);
+
+                      try {
+                        await widget.onAddAfter();
+
+                        // Upload শেষ হলে ছবি সঙ্গে সঙ্গে Refresh।
+                        if (mounted) {
+                          setState(() {});
+                        }
+                      } finally {
+                        if (mounted) {
+                          setState(() => uploading = false);
+                        }
+                      }
+                    },
+              icon: uploading
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(Icons.add_a_photo),
+              label: Text(
+                uploading ? 'Uploading...' : 'Add After Photos',
+              ),
             ),
+
             const SizedBox(height: 12),
+
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: Colors.green,
@@ -1068,14 +1301,19 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
               label: const Text('COMPLETE JOB'),
             ),
           ],
+
           if (job.status == 'Running' && !isAssigned) ...[
             const SizedBox(height: 12),
             Text(
               'Assigned to ${job.technician}. '
               'Login with this same username to complete the job.',
-              style: const TextStyle(color: Colors.orange),
+              style: const TextStyle(
+                color: Colors.orange,
+              ),
             ),
           ],
+
+          // Completed Job
           if (job.status == 'Complete') ...[
             const SizedBox(height: 15),
             const Text(
@@ -1113,7 +1351,9 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
             width: 95,
             child: Text(
               title,
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           Expanded(child: Text(value)),
