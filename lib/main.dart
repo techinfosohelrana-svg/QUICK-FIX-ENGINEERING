@@ -1,9 +1,7 @@
-
 import 'dart:io';
-import 'package:image_picker/image_picker.dart';
-
 import 'package:flutter/material.dart';
-
+import 'package:image_picker/image_picker.dart';
+import 'package:cross_file/cross_file.dart';
 void main() => runApp(const QuickFixApp());
 
 const Color gold = Color(0xFFB78A35);
