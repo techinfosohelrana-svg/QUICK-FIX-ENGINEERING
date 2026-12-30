@@ -1,7 +1,7 @@
 
 import 'dart:convert';
 import 'dart:io';
-
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -1738,7 +1738,7 @@ class _NewJobPageState extends State<NewJobPage> {
 }
 // ================= PDF JOB REPORT =================
 
-Future<List<int>> createJobPdf(Job job) async {
+Future<Uint8List> createJobPdf(Job job) async {
   final pdf = pw.Document();
 
   Future<List<pw.Widget>> loadPhotos(List<String> paths) async {
@@ -1964,7 +1964,7 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
 
 Future<void> previewPdf() async {
   try {
-    final bytes = await createJobPdf(widget.job);
+    final Uint8List bytes = await createJobPdf(widget.job);
 
     await Printing.layoutPdf(
       onLayout: (format) async => bytes,
@@ -1980,7 +1980,7 @@ Future<void> previewPdf() async {
 
 Future<void> savePdf() async {
   try {
-    final bytes = await createJobPdf(widget.job);
+    final Uint8List bytes = await createJobPdf(widget.job);
 
     final directory = await getApplicationDocumentsDirectory();
 
@@ -2016,7 +2016,7 @@ Future<void> savePdf() async {
 
 Future<void> sharePdf() async {
   try {
-    final bytes = await createJobPdf(widget.job);
+    final Uint8List bytes = await createJobPdf(widget.job);
 
     await Printing.sharePdf(
       bytes: bytes,
