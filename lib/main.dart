@@ -1651,7 +1651,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   int get activeAdminCount {
     return users
-        .where((u) => u.role == 'Admin' && u.isActive)
+        .where((u) => u.role == 'Admin' && u.Active)
         .length;
   }
 
@@ -1664,7 +1664,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
 
     String selectedRole = existing?.role ?? 'Technician';
-    bool active = existing?.isActive ?? true;
+    bool active = existing?.Active ?? true;
 
     await showDialog(
       context: context,
@@ -1782,7 +1782,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
                     if (existing != null &&
                         existing.role == 'Admin' &&
-                        existing.isActive &&
+                        existing.Active &&
                         (!active || selectedRole != 'Admin') &&
                         activeAdminCount <= 1) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -1799,7 +1799,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                       username: username,
                       password: password,
                       role: selectedRole,
-                      isActive: active,
+                      Active: active,
                     );
 
                     if (existing == null) {
@@ -1832,7 +1832,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   Future<void> deleteUser(UserAccount user) async {
     if (user.role == 'Admin' &&
-        user.isActive &&
+        user.Active &&
         activeAdminCount <= 1) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1872,7 +1872,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
   }
 
   Future<void> toggleUser(UserAccount user, bool value) async {
-    if (user.role == 'Admin' && user.isActive && !value &&
+    if (user.role == 'Admin' &&
+        user.active &&
+        !value &&
         activeAdminCount <= 1) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1889,7 +1891,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       username: user.username,
       password: user.password,
       role: user.role,
-      isActive: value,
+      active: value,
     );
 
     await saveUsers();
@@ -1958,7 +1960,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                         ),
                       ),
                       Text(
-                        '${users.where((u) => u.isActive).length} Active',
+                        '${users.where((u) => u.active).length} Active',
                         style: const TextStyle(
                           color: Colors.greenAccent,
                           fontWeight: FontWeight.bold,
@@ -2000,9 +2002,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  '${user.role} • ${user.isActive ? 'Active' : 'Inactive'}',
+                                  '${user.role} • ${user.active ? 'Active' : 'Inactive'}',
                                   style: TextStyle(
-                                    color: user.isActive
+                                    color: user.active
                                         ? Colors.greenAccent
                                         : Colors.redAccent,
                                     fontSize: 12,
@@ -2031,7 +2033,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                     ),
                                   ],
                                 ),
-                                onTap: () => toggleUser(user, !user.isActive),
+                                onTap: () => toggleUser(user, !user.active),
                               ),
                             );
                           },
