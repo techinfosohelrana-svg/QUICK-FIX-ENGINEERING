@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
+import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/pdf.dart';
+import 'package:printing/printing.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const QuickFixApp());
@@ -24,7 +26,18 @@ const roles = [
   'Assistant Supervisor',
   'Technician',
 ];
-
+const List<String> jobLocations = [
+  'Filling Station-1',
+  'LPG Pump House',
+  'Tank Area',
+  'Workshop',
+  'LPG Jetty',
+  'Compressor Room',
+  'MCC Room',
+  'Fire Pump House',
+  'Generator House',
+  'Other',
+];
 
 // ================= USER MANAGEMENT =================
 
@@ -1540,10 +1553,12 @@ class NewJobPage extends StatefulWidget {
 
 class _NewJobPageState extends State<NewJobPage> {
   final equipment = TextEditingController();
-  final location = TextEditingController();
+  final otherLocation = TextEditingController();
   final problem = TextEditingController();
 
+  String selectedLocation = jobLocations.first;
   String priority = 'Normal';
+
   List<String> photos = [];
   bool saving = false;
 
@@ -1571,11 +1586,17 @@ class _NewJobPageState extends State<NewJobPage> {
   void submit() {
     if (saving) return;
 
+    final finalLocation = selectedLocation == 'Other'
+        ? otherLocation.text.trim()
+        : selectedLocation;
+
     if (equipment.text.trim().isEmpty ||
-        location.text.trim().isEmpty ||
+        finalLocation.isEmpty ||
         problem.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fill all required fields')),
+        const SnackBar(
+          content: Text('Fill all required fields'),
+        ),
       );
       return;
     }
@@ -1587,21 +1608,20 @@ class _NewJobPageState extends State<NewJobPage> {
     final job = Job(
       id: 'JF-${now.millisecondsSinceEpoch}',
       equipment: equipment.text.trim(),
-      location: location.text.trim(),
+      location: finalLocation,
       priority: priority,
       problem: problem.text.trim(),
       created: now.toString().substring(0, 16),
       beforePhotos: photos,
     );
 
-    // Return to Dashboard. HomePage saves the returned job.
     Navigator.pop(context, job);
   }
 
   @override
   void dispose() {
     equipment.dispose();
-    location.dispose();
+    otherLocation.dispose();
     problem.dispose();
     super.dispose();
   }
@@ -1609,7 +1629,9 @@ class _NewJobPageState extends State<NewJobPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('New Complaint')),
+      appBar: AppBar(
+        title: const Text('New Complaint'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1618,17 +1640,50 @@ class _NewJobPageState extends State<NewJobPage> {
             decoration: const InputDecoration(
               labelText: 'Equipment Name',
               border: OutlineInputBorder(),
+              prefixIcon: Icon(Icons.build),
             ),
           ),
+
           const SizedBox(height: 12),
-          TextField(
-            controller: location,
+
+          DropdownButtonFormField<String>(
+            value: selectedLocation,
+            isExpanded: true,
             decoration: const InputDecoration(
-              labelText: 'Location',
+              labelText: 'Select Location',
               border: OutlineInputBorder(),
+              prefixIcon: Icon(Icons.location_on),
             ),
+            items: jobLocations.map((location) {
+              return DropdownMenuItem<String>(
+                value: location,
+                child: Text(location),
+              );
+            }).toList(),
+            onChanged: (value) {
+              if (value != null) {
+                setState(() {
+                  selectedLocation = value;
+                });
+              }
+            },
           ),
+
+          if (selectedLocation == 'Other') ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: otherLocation,
+              decoration: const InputDecoration(
+                labelText: 'Enter Custom Location',
+                hintText: 'Write location name',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.edit_location),
+              ),
+            ),
+          ],
+
           const SizedBox(height: 12),
+
           DropdownButtonFormField<String>(
             value: priority,
             decoration: const InputDecoration(
@@ -1644,10 +1699,14 @@ class _NewJobPageState extends State<NewJobPage> {
                 )
                 .toList(),
             onChanged: (v) {
-              if (v != null) setState(() => priority = v);
+              if (v != null) {
+                setState(() => priority = v);
+              }
             },
           ),
+
           const SizedBox(height: 12),
+
           TextField(
             controller: problem,
             maxLines: 4,
@@ -1656,13 +1715,17 @@ class _NewJobPageState extends State<NewJobPage> {
               border: OutlineInputBorder(),
             ),
           ),
+
           const SizedBox(height: 15),
+
           OutlinedButton.icon(
             onPressed: addPhoto,
             icon: const Icon(Icons.add_a_photo),
             label: Text('Add Before Photos (${photos.length})'),
           ),
+
           const SizedBox(height: 18),
+
           FilledButton.icon(
             onPressed: saving ? null : submit,
             icon: const Icon(Icons.save),
@@ -1673,7 +1736,201 @@ class _NewJobPageState extends State<NewJobPage> {
     );
   }
 }
+// ================= PDF JOB REPORT =================
 
+Future<List<int>> createJobPdf(Job job) async {
+  final pdf = pw.Document();
+
+  Future<List<pw.Widget>> loadPhotos(List<String> paths) async {
+    final widgets = <pw.Widget>[];
+
+    for (final path in paths) {
+      try {
+        final file = File(path);
+
+        if (await file.exists()) {
+          final bytes = await file.readAsBytes();
+
+          widgets.add(
+            pw.Container(
+              width: 220,
+              height: 145,
+              margin: const pw.EdgeInsets.all(5),
+              child: pw.Image(
+                pw.MemoryImage(bytes),
+                fit: pw.BoxFit.cover,
+              ),
+            ),
+          );
+        }
+      } catch (e) {
+        debugPrint('PDF photo error: $e');
+      }
+    }
+
+    return widgets;
+  }
+
+  final beforeWidgets = await loadPhotos(job.beforePhotos);
+  final afterWidgets = await loadPhotos(job.afterPhotos);
+
+  pdf.addPage(
+    pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(28),
+      build: (context) => [
+        pw.Center(
+          child: pw.Text(
+            'QUICK FIX ENGINEERING',
+            style: pw.TextStyle(
+              fontSize: 22,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+        ),
+
+        pw.SizedBox(height: 5),
+
+        pw.Center(
+          child: pw.Text(
+            'MECHANICAL MAINTENANCE JOB REPORT',
+            style: pw.TextStyle(
+              fontSize: 12,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+        ),
+
+        pw.Divider(),
+
+        pw.SizedBox(height: 12),
+
+        pw.Text(
+          'JOB INFORMATION',
+          style: pw.TextStyle(
+            fontSize: 15,
+            fontWeight: pw.FontWeight.bold,
+          ),
+        ),
+
+        pw.SizedBox(height: 8),
+
+        pdfRow('Job Number', job.id),
+        pdfRow('Equipment Name', job.equipment),
+        pdfRow('Location', job.location),
+        pdfRow('Priority', job.priority),
+        pdfRow('Date', job.created),
+        pdfRow('Technician', job.technician.isEmpty
+            ? 'Not assigned'
+            : job.technician),
+        pdfRow('Job Status', job.status),
+
+        pw.SizedBox(height: 15),
+
+        pw.Text(
+          'PROBLEM DESCRIPTION',
+          style: pw.TextStyle(
+            fontWeight: pw.FontWeight.bold,
+            fontSize: 13,
+          ),
+        ),
+
+        pw.SizedBox(height: 6),
+        pw.Text(job.problem),
+
+        pw.SizedBox(height: 15),
+
+        pw.Text(
+          'WORK DONE',
+          style: pw.TextStyle(
+            fontWeight: pw.FontWeight.bold,
+            fontSize: 13,
+          ),
+        ),
+
+        pw.SizedBox(height: 6),
+        pw.Text(
+          job.workDone.isEmpty
+              ? 'Work not completed yet'
+              : job.workDone,
+        ),
+
+        pw.SizedBox(height: 18),
+
+        pw.Text(
+          'BEFORE PHOTOS (${beforeWidgets.length})',
+          style: pw.TextStyle(
+            fontWeight: pw.FontWeight.bold,
+            fontSize: 13,
+          ),
+        ),
+
+        pw.SizedBox(height: 8),
+
+        if (beforeWidgets.isEmpty)
+          pw.Text('No before photos available'),
+
+        pw.Wrap(children: beforeWidgets),
+
+        pw.SizedBox(height: 18),
+
+        pw.Text(
+          'AFTER PHOTOS (${afterWidgets.length})',
+          style: pw.TextStyle(
+            fontWeight: pw.FontWeight.bold,
+            fontSize: 13,
+          ),
+        ),
+
+        pw.SizedBox(height: 8),
+
+        if (afterWidgets.isEmpty)
+          pw.Text('No after photos available'),
+
+        pw.Wrap(children: afterWidgets),
+
+        pw.SizedBox(height: 30),
+
+        pw.Divider(),
+
+        pw.Center(
+          child: pw.Text(
+            'QUICK FIX ENGINEERING',
+            style: pw.TextStyle(
+              fontSize: 10,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  return pdf.save();
+}
+
+pw.Widget pdfRow(String title, String value) {
+  return pw.Padding(
+    padding: const pw.EdgeInsets.symmetric(vertical: 4),
+    child: pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.SizedBox(
+          width: 115,
+          child: pw.Text(
+            title,
+            style: pw.TextStyle(
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+        ),
+        pw.Expanded(
+          child: pw.Text(value),
+        ),
+      ],
+    ),
+  );
+}
 // ================= JOB DETAILS PAGE =================
 
 class JobDetailsPage extends StatefulWidget {
@@ -1702,7 +1959,77 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
   bool receiving = false;
   bool uploading = false;
   bool completing = false;
+  
+// ================= PDF ACTIONS =================
 
+Future<void> previewPdf() async {
+  try {
+    final bytes = await createJobPdf(widget.job);
+
+    await Printing.layoutPdf(
+      onLayout: (format) async => bytes,
+    );
+  } catch (e) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF error: $e')),
+      );
+    }
+  }
+}
+
+Future<void> savePdf() async {
+  try {
+    final bytes = await createJobPdf(widget.job);
+
+    final directory = await getApplicationDocumentsDirectory();
+
+    final reportDirectory =
+        Directory('${directory.path}/quick_fix_reports');
+
+    if (!await reportDirectory.exists()) {
+      await reportDirectory.create(recursive: true);
+    }
+
+    final file = File(
+      '${reportDirectory.path}/${widget.job.id}.pdf',
+    );
+
+    await file.writeAsBytes(bytes, flush: true);
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('PDF saved: ${file.path}'),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    }
+  } catch (e) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF save error: $e')),
+      );
+    }
+  }
+}
+
+Future<void> sharePdf() async {
+  try {
+    final bytes = await createJobPdf(widget.job);
+
+    await Printing.sharePdf(
+      bytes: bytes,
+      filename: '${widget.job.id}.pdf',
+    );
+  } catch (e) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF share error: $e')),
+      );
+    }
+  }
+}
   // ================= PHOTO SECTION =================
 
   Widget photoSection(String title, List<String> paths) {
@@ -1801,6 +2128,50 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
               ),
             ),
           ),
+                    const SizedBox(height: 15),
+
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'JOB REPORT (PDF)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  FilledButton.icon(
+                    onPressed: previewPdf,
+                    icon: const Icon(Icons.picture_as_pdf),
+                    label: const Text('Preview / Print PDF'),
+                  ),
+
+                  const SizedBox(height: 8),
+
+                  OutlinedButton.icon(
+                    onPressed: savePdf,
+                    icon: const Icon(Icons.save),
+                    label: const Text('Save PDF'),
+                  ),
+
+                  const SizedBox(height: 8),
+
+                  OutlinedButton.icon(
+                    onPressed: sharePdf,
+                    icon: const Icon(Icons.share),
+                    label: const Text('Share PDF'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
           const SizedBox(height: 15),
 
           photoSection('Before Photos', job.beforePhotos),
