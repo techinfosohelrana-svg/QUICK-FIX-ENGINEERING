@@ -7,7 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const QuickFixApp());
 }
@@ -79,18 +79,52 @@ class Job {
       technician: json['technician'] ?? '',
       workDone: json['workDone'] ?? '',
       status: json['status'] ?? 'Pending',
-      beforePhotos:
-          List<String>.from(json['beforePhotos'] ?? []),
-      afterPhotos:
-          List<String>.from(json['afterPhotos'] ?? []),
+      beforePhotos: List<String>.from(json['beforePhotos'] ?? []),
+      afterPhotos: List<String>.from(json['afterPhotos'] ?? []),
     );
+  }
+}
+
+// ================= LOGIN SESSION =================
+
+class SessionStorage {
+  static const String usernameKey = 'quick_fix_username';
+  static const String roleKey = 'quick_fix_role';
+
+  static Future<void> save(String username, String role) async {
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setString(usernameKey, username);
+    await prefs.setString(roleKey, role);
+  }
+
+  static Future<Map<String, String>?> load() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final username = prefs.getString(usernameKey);
+    final role = prefs.getString(roleKey);
+
+    if (username == null || role == null) {
+      return null;
+    }
+
+    return {
+      'username': username,
+      'role': role,
+    };
+  }
+
+  static Future<void> clear() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.remove(usernameKey);
+    await prefs.remove(roleKey);
   }
 }
 
 // ================= LOCAL STORAGE =================
 
 class JobStorage {
-  // পুরোনো Storage Key পরিবর্তন করবেন না।
   static const String storageKey = 'quick_fix_jobs';
 
   static Future<List<Job>> load() async {
@@ -101,6 +135,7 @@ class JobStorage {
 
     try {
       final List data = jsonDecode(saved);
+
       return data
           .map((item) =>
               Job.fromJson(Map<String, dynamic>.from(item)))
@@ -113,6 +148,7 @@ class JobStorage {
 
   static Future<void> save(List<Job> jobs) async {
     final prefs = await SharedPreferences.getInstance();
+
     final data = jobs.map((job) => job.toJson()).toList();
 
     final success =
@@ -126,7 +162,6 @@ class JobStorage {
   static Future<String> savePhoto(XFile photo) async {
     final directory = await getApplicationDocumentsDirectory();
 
-    // পুরোনো Photo Folder একই রাখা হয়েছে।
     final photoDirectory =
         Directory('${directory.path}/quick_fix_photos');
 
@@ -173,7 +208,57 @@ class QuickFixApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const LoginPage(),
+      home: const AuthGate(),
+    );
+  }
+}
+
+// ================= AUTO LOGIN =================
+
+class AuthGate extends StatefulWidget {
+  const AuthGate({super.key});
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  late Future<Map<String, String>?> session;
+
+  @override
+  void initState() {
+    super.initState();
+    session = SessionStorage.load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Map<String, String>?>(
+      future: session,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(),
+            ),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return const LoginPage();
+        }
+
+        final data = snapshot.data;
+
+        if (data == null) {
+          return const LoginPage();
+        }
+
+        return HomePage(
+          username: data['username']!,
+          role: data['role']!,
+        );
+      },
     );
   }
 }
@@ -190,9 +275,13 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final username = TextEditingController();
   final password = TextEditingController();
-  String role = 'Technician';
 
-  void login() {
+  String role = 'Technician';
+  bool loggingIn = false;
+
+  Future<void> login() async {
+    if (loggingIn) return;
+
     if (username.text.trim().isEmpty ||
         password.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -203,15 +292,34 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => HomePage(
-          username: username.text.trim(),
-          role: role,
+    setState(() => loggingIn = true);
+
+    try {
+      await SessionStorage.save(
+        username.text.trim(),
+        role,
+      );
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => HomePage(
+            username: username.text.trim(),
+            role: role,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => loggingIn = false);
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Login error: $e')),
+        );
+      }
+    }
   }
 
   @override
@@ -233,10 +341,18 @@ class _LoginPageState extends State<LoginPage> {
               padding: const EdgeInsets.all(22),
               child: Column(
                 children: [
-                  const Icon(
-                    Icons.build_circle,
-                    size: 75,
-                    color: gold,
+                  Image.asset(
+                    'assets/quick_fix_logo.png',
+                    width: 230,
+                    height: 150,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Icon(
+                        Icons.build_circle,
+                        size: 75,
+                        color: gold,
+                      );
+                    },
                   ),
                   const SizedBox(height: 12),
                   const Text(
@@ -290,9 +406,11 @@ class _LoginPageState extends State<LoginPage> {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: login,
+                      onPressed: loggingIn ? null : login,
                       icon: const Icon(Icons.login),
-                      label: const Text('LOGIN'),
+                      label: Text(
+                        loggingIn ? 'PLEASE WAIT...' : 'LOGIN',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -416,7 +534,6 @@ class _HomePageState extends State<HomePage> {
     try {
       await saveJobs();
     } catch (e) {
-      // Save ব্যর্থ হলে আগের Status ফিরিয়ে দেবে।
       job.status = oldStatus;
       job.workDone = oldWork;
 
@@ -503,9 +620,7 @@ class _HomePageState extends State<HomePage> {
                           if (controller.text.trim().isEmpty) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text(
-                                  'Write work details first',
-                                ),
+                                content: Text('Write work details first'),
                               ),
                             );
                             return;
@@ -514,10 +629,7 @@ class _HomePageState extends State<HomePage> {
                           setDialogState(() => saving = true);
 
                           try {
-                            await completeJob(
-                              job,
-                              controller.text,
-                            );
+                            await completeJob(job, controller.text);
 
                             completed = true;
 
@@ -558,7 +670,6 @@ class _HomePageState extends State<HomePage> {
 
     controller.dispose();
 
-    // Dialog বন্ধ হওয়ার পর Job Details Page-ও বন্ধ হবে।
     if (completed && mounted) {
       Navigator.of(context).pop();
 
@@ -589,9 +700,7 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     ).then((_) {
-      if (mounted) {
-        setState(() {});
-      }
+      if (mounted) setState(() {});
     });
   }
 
@@ -663,10 +772,7 @@ class _HomePageState extends State<HomePage> {
       return const Center(
         child: Text(
           'No jobs found',
-          style: TextStyle(
-            fontSize: 16,
-            color: Colors.grey,
-          ),
+          style: TextStyle(fontSize: 16, color: Colors.grey),
         ),
       );
     }
@@ -683,16 +789,11 @@ class _HomePageState extends State<HomePage> {
             onTap: () => openJob(job),
             leading: CircleAvatar(
               backgroundColor: statusColor(job.status),
-              child: const Icon(
-                Icons.build,
-                color: Colors.white,
-              ),
+              child: const Icon(Icons.build, color: Colors.white),
             ),
             title: Text(
               job.equipment,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-              ),
+              style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             subtitle: Text(
               'ID: ${job.id}\n'
@@ -701,10 +802,7 @@ class _HomePageState extends State<HomePage> {
               '${job.technician.isEmpty ? '' : 'Technician: ${job.technician}'}',
             ),
             isThreeLine: true,
-            trailing: const Icon(
-              Icons.arrow_forward_ios,
-              size: 16,
-            ),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
           ),
         );
       },
@@ -739,11 +837,7 @@ class _HomePageState extends State<HomePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Icon(
-                    Icons.build_circle,
-                    color: gold,
-                    size: 48,
-                  ),
+                  Icon(Icons.build_circle, color: gold, size: 48),
                   SizedBox(height: 8),
                   Text(
                     'QUICK FIX ENGINEERING',
@@ -763,14 +857,16 @@ class _HomePageState extends State<HomePage> {
             const Divider(),
             ListTile(
               leading: const Icon(Icons.person),
-              title: Text(
-                '${widget.username} (${widget.role})',
-              ),
+              title: Text('${widget.username} (${widget.role})'),
             ),
             ListTile(
               leading: const Icon(Icons.logout),
               title: const Text('Logout'),
-              onTap: () {
+              onTap: () async {
+                await SessionStorage.clear();
+
+                if (!mounted) return;
+
                 Navigator.pushAndRemoveUntil(
                   context,
                   MaterialPageRoute(
@@ -834,9 +930,7 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 6),
                 Text(
                   '${widget.username} • ${widget.role}',
-                  style: const TextStyle(
-                    color: Colors.white70,
-                  ),
+                  style: const TextStyle(color: Colors.white70),
                 ),
               ],
             ),
@@ -871,17 +965,10 @@ class _HomePageState extends State<HomePage> {
         const SizedBox(height: 18),
         const Text(
           'Quick Menu',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
-        menuButton(
-          Icons.report_problem,
-          'New Complaint',
-          addJob,
-        ),
+        menuButton(Icons.report_problem, 'New Complaint', addJob),
         menuButton(
           Icons.pending_actions,
           'Pending Jobs',
@@ -916,10 +1003,7 @@ class _HomePageState extends State<HomePage> {
         onTap: action,
         leading: Icon(icon, color: gold),
         title: Text(title),
-        trailing: const Icon(
-          Icons.arrow_forward_ios,
-          size: 16,
-        ),
+        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
       ),
     );
   }
@@ -984,9 +1068,7 @@ class _NewJobPageState extends State<NewJobPage> {
         location.text.trim().isEmpty ||
         problem.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Fill all required fields'),
-        ),
+        const SnackBar(content: Text('Fill all required fields')),
       );
       return;
     }
@@ -1019,9 +1101,7 @@ class _NewJobPageState extends State<NewJobPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('New Complaint'),
-      ),
+      appBar: AppBar(title: const Text('New Complaint')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1056,9 +1136,7 @@ class _NewJobPageState extends State<NewJobPage> {
                 )
                 .toList(),
             onChanged: (v) {
-              if (v != null) {
-                setState(() => priority = v);
-              }
+              if (v != null) setState(() => priority = v);
             },
           ),
           const SizedBox(height: 12),
@@ -1074,9 +1152,7 @@ class _NewJobPageState extends State<NewJobPage> {
           OutlinedButton.icon(
             onPressed: addPhoto,
             icon: const Icon(Icons.add_a_photo),
-            label: Text(
-              'Add Before Photos (${photos.length})',
-            ),
+            label: Text('Add Before Photos (${photos.length})'),
           ),
           const SizedBox(height: 18),
           FilledButton.icon(
@@ -1111,8 +1187,7 @@ class JobDetailsPage extends StatefulWidget {
   });
 
   @override
-  State<JobDetailsPage> createState() =>
-      _JobDetailsPageState();
+  State<JobDetailsPage> createState() => _JobDetailsPageState();
 }
 
 class _JobDetailsPageState extends State<JobDetailsPage> {
@@ -1209,9 +1284,7 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
                   const Divider(),
                   const Text(
                     'Problem Description',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 5),
                   Text(job.problem),
@@ -1221,7 +1294,6 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
           ),
           const SizedBox(height: 15),
 
-          // Before Photos
           photoSection('Before Photos', job.beforePhotos),
 
           if (job.status == 'Pending') ...[
@@ -1235,9 +1307,7 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
                       try {
                         await widget.onReceive();
 
-                        if (mounted) {
-                          setState(() {});
-                        }
+                        if (mounted) setState(() {});
                       } finally {
                         if (mounted) {
                           setState(() => receiving = false);
@@ -1251,7 +1321,6 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
             ),
           ],
 
-          // Running Job
           if (job.status == 'Running' && isAssigned) ...[
             const SizedBox(height: 18),
 
@@ -1266,10 +1335,7 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
                       try {
                         await widget.onAddAfter();
 
-                        // Upload শেষ হলে ছবি সঙ্গে সঙ্গে Refresh।
-                        if (mounted) {
-                          setState(() {});
-                        }
+                        if (mounted) setState(() {});
                       } finally {
                         if (mounted) {
                           setState(() => uploading = false);
@@ -1280,9 +1346,7 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
                   ? const SizedBox(
                       height: 18,
                       width: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                      ),
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.add_a_photo),
               label: Text(
@@ -1307,13 +1371,10 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
             Text(
               'Assigned to ${job.technician}. '
               'Login with this same username to complete the job.',
-              style: const TextStyle(
-                color: Colors.orange,
-              ),
+              style: const TextStyle(color: Colors.orange),
             ),
           ],
 
-          // Completed Job
           if (job.status == 'Complete') ...[
             const SizedBox(height: 15),
             const Text(
@@ -1351,9 +1412,7 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
             width: 95,
             child: Text(
               title,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
           Expanded(child: Text(value)),
