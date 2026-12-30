@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -93,30 +94,22 @@ class SessionStorage {
 
   static Future<void> save(String username, String role) async {
     final prefs = await SharedPreferences.getInstance();
-
     await prefs.setString(usernameKey, username);
     await prefs.setString(roleKey, role);
   }
 
   static Future<Map<String, String>?> load() async {
     final prefs = await SharedPreferences.getInstance();
-
     final username = prefs.getString(usernameKey);
     final role = prefs.getString(roleKey);
 
-    if (username == null || role == null) {
-      return null;
-    }
+    if (username == null || role == null) return null;
 
-    return {
-      'username': username,
-      'role': role,
-    };
+    return {'username': username, 'role': role};
   }
 
   static Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-
     await prefs.remove(usernameKey);
     await prefs.remove(roleKey);
   }
@@ -135,10 +128,8 @@ class JobStorage {
 
     try {
       final List data = jsonDecode(saved);
-
       return data
-          .map((item) =>
-              Job.fromJson(Map<String, dynamic>.from(item)))
+          .map((item) => Job.fromJson(Map<String, dynamic>.from(item)))
           .toList();
     } catch (e) {
       debugPrint('Load error: $e');
@@ -148,15 +139,12 @@ class JobStorage {
 
   static Future<void> save(List<Job> jobs) async {
     final prefs = await SharedPreferences.getInstance();
-
     final data = jobs.map((job) => job.toJson()).toList();
 
     final success =
         await prefs.setString(storageKey, jsonEncode(data));
 
-    if (!success) {
-      throw Exception('Could not save jobs');
-    }
+    if (!success) throw Exception('Could not save jobs');
   }
 
   static Future<String> savePhoto(XFile photo) async {
@@ -238,21 +226,15 @@ class _AuthGateState extends State<AuthGate> {
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(
-            body: Center(
-              child: CircularProgressIndicator(),
-            ),
+            body: Center(child: CircularProgressIndicator()),
           );
         }
 
-        if (snapshot.hasError) {
+        if (snapshot.hasError || snapshot.data == null) {
           return const LoginPage();
         }
 
-        final data = snapshot.data;
-
-        if (data == null) {
-          return const LoginPage();
-        }
+        final data = snapshot.data!;
 
         return HomePage(
           username: data['username']!,
@@ -285,9 +267,7 @@ class _LoginPageState extends State<LoginPage> {
     if (username.text.trim().isEmpty ||
         password.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter username and password'),
-        ),
+        const SnackBar(content: Text('Enter username and password')),
       );
       return;
     }
@@ -295,10 +275,7 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => loggingIn = true);
 
     try {
-      await SessionStorage.save(
-        username.text.trim(),
-        role,
-      );
+      await SessionStorage.save(username.text.trim(), role);
 
       if (!mounted) return;
 
@@ -314,7 +291,6 @@ class _LoginPageState extends State<LoginPage> {
     } catch (e) {
       if (mounted) {
         setState(() => loggingIn = false);
-
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Login error: $e')),
         );
@@ -397,9 +373,7 @@ class _LoginPageState extends State<LoginPage> {
                       );
                     }).toList(),
                     onChanged: (v) {
-                      if (v != null) {
-                        setState(() => role = v);
-                      }
+                      if (v != null) setState(() => role = v);
                     },
                   ),
                   const SizedBox(height: 22),
@@ -478,10 +452,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> saveJobs() async {
     await JobStorage.save(jobs);
-
-    if (mounted) {
-      setState(() {});
-    }
+    if (mounted) setState(() {});
   }
 
   int count(String status) {
@@ -496,14 +467,32 @@ class _HomePageState extends State<HomePage> {
   Future<void> addJob() async {
     final result = await Navigator.push<Job>(
       context,
-      MaterialPageRoute(
-        builder: (_) => const NewJobPage(),
-      ),
+      MaterialPageRoute(builder: (_) => const NewJobPage()),
     );
+
+    if (!mounted) return;
 
     if (result != null) {
       setState(() => jobs.insert(0, result));
-      await saveJobs();
+
+      try {
+        await saveJobs();
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Complaint submitted successfully!'),
+              backgroundColor: Colors.green,
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Save error: $e')),
+          );
+        }
+      }
     }
   }
 
@@ -583,6 +572,39 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  // ================= EXIT CONFIRMATION =================
+
+  Future<bool> confirmExit() async {
+    final shouldExit = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Exit QUICK FIX?'),
+          content: const Text(
+            'Do you want to close the application?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('CANCEL'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('EXIT'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldExit == true) {
+      SystemNavigator.pop();
+      return true;
+    }
+
+    return false;
+  }
+
   // ================= COMPLETE JOB DIALOG =================
 
   Future<void> showCompleteDialog(Job job) async {
@@ -630,7 +652,6 @@ class _HomePageState extends State<HomePage> {
 
                           try {
                             await completeJob(job, controller.text);
-
                             completed = true;
 
                             if (dialogContext.mounted) {
@@ -670,17 +691,14 @@ class _HomePageState extends State<HomePage> {
 
     controller.dispose();
 
+    // FIX: Do not pop the Job Details page here.
     if (completed && mounted) {
-      Navigator.of(context).pop();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Job completed successfully!'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Job completed successfully!'),
+          backgroundColor: Colors.green,
+        ),
+      );
     }
   }
 
@@ -717,9 +735,7 @@ class _HomePageState extends State<HomePage> {
       return jobs.where((j) => j.status == 'Complete').toList();
     }
 
-    if (currentPage == 'Job History') {
-      return jobs;
-    }
+    if (currentPage == 'Job History') return jobs;
 
     return [];
   }
@@ -813,87 +829,90 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          currentPage == 'Home'
-              ? 'QUICK FIX ENGINEERING'
-              : currentPage,
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: loadJobs,
-            icon: const Icon(Icons.refresh),
+    return WillPopScope(
+      onWillPop: confirmExit,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            currentPage == 'Home'
+                ? 'QUICK FIX ENGINEERING'
+                : currentPage,
           ),
-        ],
-      ),
-      drawer: Drawer(
-        child: ListView(
-          children: [
-            const DrawerHeader(
-              decoration: BoxDecoration(color: ink),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Icon(Icons.build_circle, color: gold, size: 48),
-                  SizedBox(height: 8),
-                  Text(
-                    'QUICK FIX ENGINEERING',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            drawerItem(Icons.home, 'Home'),
-            drawerItem(Icons.report_problem, 'Pending'),
-            drawerItem(Icons.play_circle, 'Running'),
-            drawerItem(Icons.check_circle, 'Complete'),
-            drawerItem(Icons.history, 'Job History'),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.person),
-              title: Text('${widget.username} (${widget.role})'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.logout),
-              title: const Text('Logout'),
-              onTap: () async {
-                await SessionStorage.clear();
-
-                if (!mounted) return;
-
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const LoginPage(),
-                  ),
-                  (route) => false,
-                );
-              },
+          actions: [
+            IconButton(
+              tooltip: 'Refresh',
+              onPressed: loadJobs,
+              icon: const Icon(Icons.refresh),
             ),
           ],
         ),
+        drawer: Drawer(
+          child: ListView(
+            children: [
+              const DrawerHeader(
+                decoration: BoxDecoration(color: ink),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Icon(Icons.build_circle, color: gold, size: 48),
+                    SizedBox(height: 8),
+                    Text(
+                      'QUICK FIX ENGINEERING',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              drawerItem(Icons.home, 'Home'),
+              drawerItem(Icons.report_problem, 'Pending'),
+              drawerItem(Icons.play_circle, 'Running'),
+              drawerItem(Icons.check_circle, 'Complete'),
+              drawerItem(Icons.history, 'Job History'),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.person),
+                title: Text('${widget.username} (${widget.role})'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: const Text('Logout'),
+                onTap: () async {
+                  await SessionStorage.clear();
+
+                  if (!mounted) return;
+
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const LoginPage(),
+                    ),
+                    (route) => false,
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : currentPage == 'Home'
+                ? dashboard()
+                : jobList(),
+        floatingActionButton:
+            currentPage == 'Home' || currentPage == 'Pending'
+                ? FloatingActionButton.extended(
+                    backgroundColor: gold,
+                    foregroundColor: Colors.white,
+                    onPressed: addJob,
+                    icon: const Icon(Icons.add),
+                    label: const Text('New Complaint'),
+                  )
+                : null,
       ),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : currentPage == 'Home'
-              ? dashboard()
-              : jobList(),
-      floatingActionButton:
-          currentPage == 'Home' || currentPage == 'Pending'
-              ? FloatingActionButton.extended(
-                  backgroundColor: gold,
-                  foregroundColor: Colors.white,
-                  onPressed: addJob,
-                  icon: const Icon(Icons.add),
-                  label: const Text('New Complaint'),
-                )
-              : null,
     );
   }
 
@@ -1087,6 +1106,7 @@ class _NewJobPageState extends State<NewJobPage> {
       beforePhotos: photos,
     );
 
+    // Return to Dashboard. HomePage saves the returned job.
     Navigator.pop(context, job);
   }
 
@@ -1193,6 +1213,7 @@ class JobDetailsPage extends StatefulWidget {
 class _JobDetailsPageState extends State<JobDetailsPage> {
   bool receiving = false;
   bool uploading = false;
+  bool completing = false;
 
   // ================= PHOTO SECTION =================
 
@@ -1306,7 +1327,6 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
 
                       try {
                         await widget.onReceive();
-
                         if (mounted) setState(() {});
                       } finally {
                         if (mounted) {
@@ -1334,7 +1354,6 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
 
                       try {
                         await widget.onAddAfter();
-
                         if (mounted) setState(() {});
                       } finally {
                         if (mounted) {
@@ -1360,9 +1379,35 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
               style: FilledButton.styleFrom(
                 backgroundColor: Colors.green,
               ),
-              onPressed: widget.onComplete,
-              icon: const Icon(Icons.check_circle),
-              label: const Text('COMPLETE JOB'),
+              onPressed: completing
+                  ? null
+                  : () async {
+                      setState(() => completing = true);
+
+                      try {
+                        await widget.onComplete();
+
+                        // Refresh this page after completion.
+                        if (mounted) setState(() {});
+                      } finally {
+                        if (mounted) {
+                          setState(() => completing = false);
+                        }
+                      }
+                    },
+              icon: completing
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.check_circle),
+              label: Text(
+                completing ? 'Completing...' : 'COMPLETE JOB',
+              ),
             ),
           ],
 
