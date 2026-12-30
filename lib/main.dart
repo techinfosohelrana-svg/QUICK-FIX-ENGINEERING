@@ -1137,6 +1137,357 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
+// ================= USER MANAGEMENT PAGE =================
+
+class UserManagementPage extends StatefulWidget {
+  const UserManagementPage({super.key});
+
+  @override
+  State<UserManagementPage> createState() =>
+      _UserManagementPageState();
+}
+
+class _UserManagementPageState
+    extends State<UserManagementPage> {
+  List<UserAccount> users = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    loadUsers();
+  }
+
+  Future<void> loadUsers() async {
+    final data = await UserStorage.load();
+
+    if (!mounted) return;
+
+    setState(() {
+      users = data;
+      loading = false;
+    });
+  }
+
+  Future<void> saveUsers() async {
+    await UserStorage.save(users);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> showUserDialog({UserAccount? user}) async {
+    final usernameController =
+        TextEditingController(text: user?.username ?? '');
+
+    final passwordController =
+        TextEditingController(text: user?.password ?? '');
+
+    String selectedRole = user?.role ?? 'Technician';
+    bool active = user?.active ?? true;
+
+    await showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: Text(
+                user == null ? 'Create New User' : 'Edit User',
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: usernameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Username',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: passwordController,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Password',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: selectedRole,
+                      decoration: const InputDecoration(
+                        labelText: 'User Role',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: roles.map((role) {
+                        return DropdownMenuItem(
+                          value: role,
+                          child: Text(role),
+                        );
+                      }).toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() {
+                            selectedRole = value;
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Active User'),
+                      value: active,
+                      onChanged: (value) {
+                        setDialogState(() {
+                          active = value;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () =>
+                      Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    final name =
+                        usernameController.text.trim();
+                    final pass = passwordController.text;
+
+                    if (name.isEmpty || pass.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Enter username and password',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+
+                    final duplicate = users.any((u) =>
+                        u.username.toLowerCase() ==
+                            name.toLowerCase() &&
+                        u != user);
+
+                    if (duplicate) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Username already exists'),
+                        ),
+                      );
+                      return;
+                    }
+
+                    if (user == null && users.length >= 10) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Maximum 10 users allowed',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+
+                    final adminCount = users.where((u) =>
+                        u.role == 'Admin' && u.active).length;
+
+                    if (user != null &&
+                        user.role == 'Admin' &&
+                        user.active &&
+                        (!active || selectedRole != 'Admin') &&
+                        adminCount <= 1) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'At least one active Admin is required',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+
+                    if (user == null) {
+                      users.add(
+                        UserAccount(
+                          username: name,
+                          password: pass,
+                          role: selectedRole,
+                          active: active,
+                        ),
+                      );
+                    } else {
+                      user.username = name;
+                      user.password = pass;
+                      user.role = selectedRole;
+                      user.active = active;
+                    }
+
+                    await saveUsers();
+
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext);
+                    }
+                  },
+                  child: const Text('Save User'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    usernameController.dispose();
+    passwordController.dispose();
+  }
+
+  Future<void> deleteUser(UserAccount user) async {
+    final adminCount = users.where((u) =>
+        u.role == 'Admin' && u.active).length;
+
+    if (user.role == 'Admin' &&
+        user.active &&
+        adminCount <= 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cannot delete the last active Admin'),
+        ),
+      );
+      return;
+    }
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete User?'),
+        content: Text(
+          'Delete ${user.username}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      users.remove(user);
+      await saveUsers();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('User Management'),
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Card(
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.people,
+                        color: gold,
+                        size: 32,
+                      ),
+                      title: const Text('Total Users'),
+                      trailing: Text(
+                        '${users.length} / 10',
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: users.isEmpty
+                      ? const Center(
+                          child: Text('No users found'),
+                        )
+                      : ListView.builder(
+                          itemCount: users.length,
+                          itemBuilder: (context, index) {
+                            final user = users[index];
+
+                            return Card(
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor: user.active
+                                      ? gold
+                                      : Colors.grey,
+                                  child: const Icon(
+                                    Icons.person,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                title: Text(user.username),
+                                subtitle: Text(
+                                  '${user.role} • '
+                                  '${user.active ? 'Active' : 'Inactive'}',
+                                ),
+                                trailing: PopupMenuButton<String>(
+                                  onSelected: (value) {
+                                    if (value == 'edit') {
+                                      showUserDialog(user: user);
+                                    } else if (value == 'delete') {
+                                      deleteUser(user);
+                                    }
+                                  },
+                                  itemBuilder: (context) => [
+                                    const PopupMenuItem(
+                                      value: 'edit',
+                                      child: Text('Edit User'),
+                                    ),
+                                    const PopupMenuItem(
+                                      value: 'delete',
+                                      child: Text('Delete User'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: gold,
+        foregroundColor: Colors.white,
+        onPressed: () => showUserDialog(),
+        icon: const Icon(Icons.person_add),
+        label: const Text('Add User'),
+      ),
+    );
+  }
+}
+
+
 // ================= STATUS COLOR =================
 
 Color statusColor(String status) {
