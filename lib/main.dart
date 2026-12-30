@@ -345,42 +345,67 @@ class _LoginPageState extends State<LoginPage> {
   String role = 'Technician';
   bool loggingIn = false;
 
-  Future<void> login() async {
-    if (loggingIn) return;
+  
+Future<void> login() async {
+  if (loggingIn) return;
 
-    if (username.text.trim().isEmpty ||
-        password.text.trim().isEmpty) {
+  if (username.text.trim().isEmpty ||
+      password.text.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Enter username and password'),
+      ),
+    );
+    return;
+  }
+
+  setState(() => loggingIn = true);
+
+  try {
+    final user = await UserStorage.authenticate(
+      username.text.trim(),
+      password.text,
+      role,
+    );
+
+    if (!mounted) return;
+
+    if (user == null) {
+      setState(() => loggingIn = false);
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter username and password')),
+        const SnackBar(
+          content: Text('Invalid username, password or role'),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
 
-    setState(() => loggingIn = true);
+    await SessionStorage.save(user.username, user.role);
 
-    try {
-      await SessionStorage.save(username.text.trim(), role);
+    if (!mounted) return;
 
-      if (!mounted) return;
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => HomePage(
-            username: username.text.trim(),
-            role: role,
-          ),
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => HomePage(
+          username: user.username,
+          role: user.role,
         ),
-      );
-    } catch (e) {
-      if (mounted) {
-        setState(() => loggingIn = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Login error: $e')),
-        );
-      }
-    }
+      ),
+    );
+  } catch (e) {
+    if (!mounted) return;
+
+    setState(() => loggingIn = false);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Login error: $e')),
+    );
   }
+}
+
 
   @override
   void dispose() {
