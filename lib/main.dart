@@ -977,11 +977,27 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               drawerItem(Icons.home, 'Home'),
-              drawerItem(Icons.report_problem, 'Pending'),
-              drawerItem(Icons.play_circle, 'Running'),
-              drawerItem(Icons.check_circle, 'Complete'),
-              drawerItem(Icons.history, 'Job History'),
-              const Divider(),
+drawerItem(Icons.report_problem, 'Pending'),
+drawerItem(Icons.play_circle, 'Running'),
+drawerItem(Icons.check_circle, 'Complete'),
+drawerItem(Icons.history, 'Job History'),
+
+if (widget.role == 'Admin')
+  ListTile(
+    leading: const Icon(Icons.manage_accounts),
+    title: const Text('User Management'),
+    onTap: () {
+      Navigator.pop(context);
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const UserManagementPage(),
+        ),
+      );
+    },
+  ),
+
+const Divider(),
               ListTile(
                 leading: const Icon(Icons.person),
                 title: Text('${widget.username} (${widget.role})'),
