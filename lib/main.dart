@@ -25,6 +25,90 @@ const roles = [
   'Technician',
 ];
 
+
+// ================= USER MANAGEMENT =================
+
+class UserAccount {
+  String username;
+  String password;
+  String role;
+  bool active;
+
+  UserAccount({
+    required this.username,
+    required this.password,
+    required this.role,
+    this.active = true,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'username': username,
+    'password': password,
+    'role': role,
+    'active': active,
+  };
+
+  factory UserAccount.fromJson(Map<String, dynamic> json) {
+    return UserAccount(
+      username: json['username'] ?? '',
+      password: json['password'] ?? '',
+      role: json['role'] ?? 'Technician',
+      active: json['active'] ?? true,
+    );
+  }
+}
+
+class UserStorage {
+  static const String storageKey = 'quick_fix_users';
+
+  static Future<List<UserAccount>> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(storageKey);
+
+    if (saved == null) {
+      final admin = UserAccount(
+        username: 'admin',
+        password: 'admin123',
+        role: 'Admin',
+      );
+      await save([admin]);
+      return [admin];
+    }
+
+    final List data = jsonDecode(saved);
+    return data
+        .map((e) => UserAccount.fromJson(
+            Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  static Future<void> save(List<UserAccount> users) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      storageKey,
+      jsonEncode(users.map((u) => u.toJson()).toList()),
+    );
+  }
+
+  static Future<UserAccount?> authenticate(
+    String username,
+    String password,
+    String role,
+  ) async {
+    final users = await load();
+
+    for (final user in users) {
+      if (user.active &&
+          user.username.toLowerCase() == username.trim().toLowerCase() &&
+          user.password == password &&
+          user.role == role) {
+        return user;
+      }
+    }
+    return null;
+  }
+}
+
 // ================= JOB MODEL =================
 
 class Job {
