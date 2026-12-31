@@ -1268,7 +1268,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
 
     String selectedRole = existing?.role ?? 'Technician';
-    bool active = existing?.Active ?? true;
+    bool active = existing?.active ?? true;
 
     await showDialog(
       context: context,
@@ -1330,7 +1330,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                     const SizedBox(height: 8),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Active User'),
+                      title: const Text('active User'),
                       value: active,
                       activeColor: Colors.green,
                       onChanged: (value) {
@@ -1403,7 +1403,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                       username: username,
                       password: password,
                       role: selectedRole,
-                      Active: active,
+                      active: active,
                     );
 
                     if (existing == null) {
@@ -1436,7 +1436,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   Future<void> deleteUser(UserAccount user) async {
     if (user.role == 'Admin' &&
-        user.Active &&
+        user.active &&
         activeAdminCount <= 1) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1564,7 +1564,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                         ),
                       ),
                       Text(
-                        '${users.where((u) => u.active).length} Active',
+                        '${users.where((u) => u.active).length} active',
                         style: const TextStyle(
                           color: Colors.greenAccent,
                           fontWeight: FontWeight.bold,
@@ -1606,7 +1606,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  '${user.role} • ${user.active ? 'Active' : 'Inactive'}',
+                                  '${user.role} • ${user.active ? 'active' : 'Inactive'}',
                                   style: TextStyle(
                                     color: user.active
                                         ? Colors.greenAccent
