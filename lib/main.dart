@@ -846,7 +846,7 @@ class _HomePageState extends State<HomePage> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => const MaintenanceHistoryPage(),
+        builder: (_) => MaintenanceHistoryPage(),
       ),
     );
   }
