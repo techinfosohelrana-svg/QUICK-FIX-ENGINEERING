@@ -768,10 +768,8 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   List<Job> jobs = [];
+  String currentPage = 'Dashboard';
   bool loading = true;
-  String currentPage = 'Home';
-
-  bool get isAdmin => widget.role == 'Admin';
 
   @override
   void initState() {
@@ -780,67 +778,101 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> loadJobs() async {
-    try {
-      final data = await JobStorage.load();
-      if (!mounted) return;
-      setState(() {
-        jobs = data;
-        loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => loading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Load error: $e')),
-      );
-    }
+    final data = await JobStorage.load();
+    if (!mounted) return;
+
+    setState(() {
+      jobs = data;
+      loading = false;
+    });
   }
 
   Future<void> saveJobs() async {
     await JobStorage.save(jobs);
-    if (mounted) setState(() {});
   }
 
-  int count(String status) {
-    return jobs.where((job) => job.status == status).length;
+  Future<void> addJob(Job job) async {
+    setState(() {
+      jobs.insert(0, job);
+    });
+    await saveJobs();
   }
 
-  void setPage(String page) {
-    setState(() => currentPage = page);
+  Future<void> updateJob(Job job) async {
+    final index = jobs.indexWhere((item) => item.id == job.id);
+
+    if (index == -1) return;
+
+    setState(() {
+      jobs[index] = job;
+    });
+
+    await saveJobs();
   }
 
-  Future<void> drawerItem(String page) async {
-    Navigator.pop(context);
+  Future<void> logout() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Logout'),
+        content: const Text('Are you sure you want to logout?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
 
-    if (page == 'New Complaint') {
-      await addJob();
-      return;
+    if (confirm != true) return;
+
+    await SessionStorage.clear();
+
+    if (!mounted) return;
+
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginPage()),
+      (route) => false,
+    );
+  }
+
+  void openMaintenanceHistory() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MaintenanceHistoryPage(),
+      ),
+    );
+  }
+
+  Future<void> openNewJob() async {
+    final result = await Navigator.push<Job>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NewJobPage(username: widget.username),
+      ),
+    );
+
+    if (result != null) {
+      await addJob(result);
     }
-
-    if (page == 'User Management') {
-      if (!isAdmin) return;
-
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const UserManagementPage(),
-        ),
-      );
-      return;
-    }
-
-    setPage(page);
   }
 
-  Future<void> addJob() async {
+  Future<void> openJobDetails(Job job) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => NewJobPage(
-          onSave: (Job newJob) async {
-            jobs.insert(0, newJob);
-            await saveJobs();
-          },
+        builder: (_) => JobDetailsPage(
+          job: job,
+          username: widget.username,
+          role: widget.role,
+          onChanged: updateJob,
         ),
       ),
     );
@@ -848,243 +880,34 @@ class _HomePageState extends State<HomePage> {
     await loadJobs();
   }
 
-  Future<void> receiveJob(Job job) async {
-    if (job.status != 'Pending') return;
-
-    setState(() {
-      job.status = 'Running';
-      job.technician = widget.username;
-    });
-
-    await saveJobs();
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Job received successfully'),
-        ),
-      );
-    }
-  }
-
-  Future<void> completeJob(Job job, String workDone) async {
-    final oldStatus = job.status;
-    final oldWorkDone = job.workDone;
-
-    try {
-      setState(() {
-        job.status = 'Complete';
-        job.workDone = workDone;
-      });
-
-      await saveJobs();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Job completed successfully'),
-          ),
-        );
-      }
-    } catch (e) {
-      job.status = oldStatus;
-      job.workDone = oldWorkDone;
-      await loadJobs();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Update error: $e')),
-        );
-      }
-    }
-  }
-
-  Future<void> addPhotos(Job job, bool isBefore) async {
-    try {
-      final picker = ImagePicker();
-      final images = await picker.pickMultiImage(imageQuality: 75);
-
-      if (images.isEmpty) return;
-
-      for (final image in images) {
-        final savedPath = await JobStorage.savePhoto(image);
-
-        if (isBefore) {
-          job.beforePhotos.add(savedPath);
-        } else {
-          job.afterPhotos.add(savedPath);
-        }
-      }
-
-      await saveJobs();
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Photos added successfully')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Photo error: $e')),
-        );
-      }
-    }
-  }
-
-  Future<bool> confirmExit() async {
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: paper,
-        title: const Text('Exit QUICK FIX?'),
-        content: const Text('Do you want to close the application?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Exit'),
-          ),
-        ],
-      ),
-    );
-
-    return result ?? false;
-  }
-
-  Future<void> logout() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: paper,
-        title: const Text('Logout'),
-        content: const Text('Are you sure you want to logout?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Logout'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm == true) {
-      await SessionStorage.clear();
-
-      if (!mounted) return;
-
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-        (route) => false,
-      );
-    }
-  }
-
-  List<Job> get visibleJobs {
-    if (currentPage == 'Pending Jobs') {
-      return jobs.where((j) => j.status == 'Pending').toList();
-    }
-
-    if (currentPage == 'Running Jobs') {
-      return jobs.where((j) => j.status == 'Running').toList();
-    }
-
-    if (currentPage == 'Completed Jobs') {
-      return jobs.where((j) => j.status == 'Complete').toList();
-    }
-
-    return jobs;
-  }
-
-  Color statusColor(String status) {
-    switch (status) {
-      case 'Running':
-        return Colors.orange;
-      case 'Complete':
-        return Colors.green;
-      default:
-        return Colors.redAccent;
-    }
-  }
-
-  Widget statCard(
-    String title,
-    int value,
-    IconData icon,
-    Color color,
-    VoidCallback onTap,
-  ) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+  Widget statCard(String title, int count, IconData icon) {
+    return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(16),
+        margin: const EdgeInsets.all(5),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: const Color(0xFF172638),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color.withOpacity(0.45)),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: gold, width: 0.7),
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: color, size: 27),
-            const SizedBox(height: 14),
+            Icon(icon, color: gold, size: 27),
+            const SizedBox(height: 8),
             Text(
-              value.toString(),
+              '$count',
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 27,
+                fontSize: 23,
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget menuButton(
-    String title,
-    IconData icon,
-    VoidCallback onTap,
-  ) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(13),
-      child: Container(
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          color: const Color(0xFF172638),
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: gold.withOpacity(0.25)),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: gold, size: 28),
-            const SizedBox(height: 9),
             Text(
               title,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+                color: Colors.white70,
+                fontSize: 11,
               ),
             ),
           ],
@@ -1094,6 +917,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget dashboard() {
+    final pending =
+        jobs.where((j) => j.status == 'Pending').length;
+    final running =
+        jobs.where((j) => j.status == 'Running').length;
+    final complete =
+        jobs.where((j) => j.status == 'Complete').length;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth > 650;
@@ -1114,182 +944,131 @@ class _HomePageState extends State<HomePage> {
                     ],
                   ),
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: gold.withOpacity(0.55)),
+                  border: Border.all(color: gold),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'QUICK FIX ENGINEERING',
-                            style: TextStyle(
-                              color: gold,
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.7,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Welcome, ${widget.username}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            widget.role,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
+                    const Text(
+                      'QUICK FIX ENGINEERING',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 21,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                    Image.asset(
-                      'assets/quick_fix_logo.png',
-                      width: 65,
-                      height: 65,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.engineering,
-                        color: gold,
-                        size: 55,
+                    const SizedBox(height: 8),
+                    Text(
+                      'Welcome, ${widget.username}',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Role: ${widget.role}',
+                      style: const TextStyle(
+                        color: Color(0xFFFFD36A),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 22),
+
+              const SizedBox(height: 20),
+
               const Text(
-                'MAINTENANCE OVERVIEW',
+                'Maintenance Overview',
                 style: TextStyle(
-                  color: gold,
-                  fontSize: 14,
+                  fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
                 ),
               ),
-              const SizedBox(height: 12),
-              GridView.count(
-                crossAxisCount: wide ? 4 : 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: wide ? 1.35 : 1.45,
-                children: [
-                  statCard(
-                    'Total Jobs',
-                    jobs.length,
-                    Icons.assignment,
-                    gold,
-                    () => setPage('All Jobs'),
-                  ),
-                  statCard(
-                    'Pending Jobs',
-                    count('Pending'),
-                    Icons.pending_actions,
-                    Colors.redAccent,
-                    () => setPage('Pending Jobs'),
-                  ),
-                  statCard(
-                    'Running Jobs',
-                    count('Running'),
-                    Icons.engineering,
-                    Colors.orange,
-                    () => setPage('Running Jobs'),
-                  ),
-                  statCard(
-                    'Completed Jobs',
-                    count('Complete'),
-                    Icons.task_alt,
-                    Colors.green,
-                    () => setPage('Completed Jobs'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                'QUICK ACCESS',
-                style: TextStyle(
-                  color: gold,
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
-                ),
-              ),
-              const SizedBox(height: 12),
-              GridView.count(
-                crossAxisCount: wide ? 4 : 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 1.45,
-                children: [
-                  menuButton(
-                    'New Complaint',
-                    Icons.add_circle_outline,
-                    addJob,
-                  ),
-                  menuButton(
-                    'All Jobs',
-                    Icons.assignment_outlined,
-                    () => setPage('All Jobs'),
-                  ),
-                  menuButton(
-                    'Running Jobs',
-                    Icons.build_circle_outlined,
-                    () => setPage('Running Jobs'),
-                  ),
-                  menuButton(
-                    'Completed Jobs',
-                    Icons.task_alt,
-                    () => setPage('Completed Jobs'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
+
+              const SizedBox(height: 10),
+
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'RECENT JOBS',
-                    style: TextStyle(
-                      color: gold,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => setPage('All Jobs'),
-                    child: const Text(
-                      'View All',
-                      style: TextStyle(color: gold),
-                    ),
-                  ),
+                  statCard('Total Jobs', jobs.length, Icons.work),
+                  statCard('Pending', pending, Icons.pending_actions),
                 ],
               ),
-              const SizedBox(height: 8),
+
+              Row(
+                children: [
+                  statCard('Running', running, Icons.engineering),
+                  statCard('Complete', complete, Icons.check_circle),
+                ],
+              ),
+
+              const SizedBox(height: 20),
+
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: openNewJob,
+                  icon: const Icon(Icons.add),
+                  label: const Text('NEW COMPLAINT'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: gold,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: openMaintenanceHistory,
+                  icon: const Icon(Icons.history),
+                  label: const Text('MAINTENANCE HISTORY'),
+                ),
+              ),
+
+              if (widget.role == 'Admin') ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const UserManagementPage(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.people),
+                    label: const Text('USER MANAGEMENT'),
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 22),
+
+              const Text(
+                'Recent Maintenance Jobs',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
               if (jobs.isEmpty)
                 const Center(
                   child: Padding(
                     padding: EdgeInsets.all(25),
-                    child: Text(
-                      'No maintenance jobs yet.',
-                      style: TextStyle(color: Colors.white60),
-                    ),
+                    child: Text('No maintenance jobs found'),
                   ),
                 )
               else
-                ...jobs.take(4).map(jobCard),
+                ...jobs.take(5).map((job) => jobCard(job)),
             ],
           ),
         );
@@ -1299,302 +1078,128 @@ class _HomePageState extends State<HomePage> {
 
   Widget jobCard(Job job) {
     return Card(
-      color: const Color(0xFF172638),
       margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(13),
-        side: BorderSide(color: gold.withOpacity(0.20)),
-      ),
       child: ListTile(
-        onTap: () => openJob(job),
-        leading: CircleAvatar(
-          backgroundColor: gold.withOpacity(0.15),
-          child: const Icon(Icons.build, color: gold),
-        ),
+        leading: const Icon(Icons.build_circle, color: gold),
         title: Text(
           job.equipment,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         subtitle: Text(
-          '${job.location} • ${job.priority}',
-          style: const TextStyle(color: Colors.white60, fontSize: 12),
+          '${job.location} • ${job.priority}\n${job.status}',
         ),
-        trailing: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 9,
-            vertical: 5,
-          ),
-          decoration: BoxDecoration(
-            color: statusColor(job.status).withOpacity(0.15),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            job.status,
-            style: TextStyle(
-              color: statusColor(job.status),
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
+        isThreeLine: true,
+        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+        onTap: () => openJobDetails(job),
+      ),
+    );
+  }
+
+  Widget jobsPage() {
+    if (jobs.isEmpty) {
+      return const Center(child: Text('No jobs found'));
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: jobs.map((job) => jobCard(job)).toList(),
+    );
+  }
+
+  Widget reportsPage() {
+    final pending =
+        jobs.where((j) => j.status == 'Pending').length;
+    final running =
+        jobs.where((j) => j.status == 'Running').length;
+    final complete =
+        jobs.where((j) => j.status == 'Complete').length;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        children: [
+          statCard('Total Jobs', jobs.length, Icons.work),
+          const SizedBox(height: 10),
+          statCard('Pending', pending, Icons.pending_actions),
+          const SizedBox(height: 10),
+          statCard('Running', running, Icons.engineering),
+          const SizedBox(height: 10),
+          statCard('Complete', complete, Icons.check_circle),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: openMaintenanceHistory,
+              icon: const Icon(Icons.history),
+              label: const Text('VIEW MAINTENANCE HISTORY'),
             ),
           ),
-        ),
+        ],
       ),
-    );
-  }
-
-  Future<void> openJob(Job job) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => JobDetailsPage(
-          job: job,
-          onUpdate: loadJobs,
-        ),
-      ),
-    );
-
-    await loadJobs();
-  }
-
-  Widget jobList() {
-    final list = visibleJobs;
-
-    if (loading) {
-      return const Center(
-        child: CircularProgressIndicator(color: gold),
-      );
-    }
-
-    if (list.isEmpty) {
-      return const Center(
-        child: Text(
-          'No jobs found.',
-          style: TextStyle(color: Colors.white70),
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      color: gold,
-      onRefresh: loadJobs,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: list.length,
-        itemBuilder: (context, index) => jobCard(list[index]),
-      ),
-    );
-  }
-
-  Widget featurePreview(String title, IconData icon, String message) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(25),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: gold, size: 60),
-            const SizedBox(height: 18),
-            Text(
-              title,
-              style: const TextStyle(
-                color: gold,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget pageBody() {
-    switch (currentPage) {
-      case 'Home':
-        return dashboard();
-
-      case 'All Jobs':
-      case 'Pending Jobs':
-      case 'Running Jobs':
-      case 'Completed Jobs':
-        return jobList();
-
-      case 'Monthly Reports':
-        return featurePreview(
-          'Monthly Reports',
-          Icons.bar_chart,
-          'Monthly report section will be available here.',
-        );
-
-      case 'Team Chat':
-        return featurePreview(
-          'Team Chat',
-          Icons.chat,
-          'Team communication section will be available here.',
-        );
-
-      case 'My Profile':
-        return featurePreview(
-          'My Profile',
-          Icons.person,
-          'Logged in as ${widget.username}\nRole: ${widget.role}',
-        );
-
-      default:
-        return dashboard();
-    }
-  }
-
-  Widget drawerTile(
-    String title,
-    IconData icon, {
-    bool adminOnly = false,
-  }) {
-    if (adminOnly && !isAdmin) {
-      return const SizedBox.shrink();
-    }
-
-    return ListTile(
-      leading: Icon(icon, color: gold),
-      title: Text(
-        title,
-        style: const TextStyle(color: Colors.white),
-      ),
-      selected: currentPage == title,
-      selectedTileColor: gold.withOpacity(0.12),
-      onTap: () => drawerItem(title),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return WillPopScope(
-      onWillPop: confirmExit,
-      child: Scaffold(
-        backgroundColor: ink,
-        appBar: AppBar(
-          backgroundColor: const Color(0xFF101C2A),
-          automaticallyImplyLeading: true,
-          title: Text(
-            currentPage == 'Home'
-                ? 'QUICK FIX ENGINEERING'
-                : currentPage,
-            style: const TextStyle(
-              color: gold,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'Refresh',
-              onPressed: loadJobs,
-              icon: const Icon(Icons.refresh, color: gold),
-            ),
-          ],
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: Text(
+          currentPage == 'Dashboard'
+              ? 'QUICK FIX ENGINEERING'
+              : currentPage,
         ),
-        drawer: Drawer(
-          backgroundColor: const Color(0xFF101C2A),
-          child: SafeArea(
-            child: Column(
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF172638),
-                  ),
-                  child: Column(
-                    children: [
-                      Image.asset(
-                        'assets/quick_fix_logo.png',
-                        height: 75,
-                        errorBuilder: (_, __, ___) => const Icon(
-                          Icons.engineering,
-                          color: gold,
-                          size: 65,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'QUICK FIX ENGINEERING',
-                        style: TextStyle(
-                          color: gold,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        '${widget.username} • ${widget.role}',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: EdgeInsets.zero,
-                    children: [
-                      drawerTile('Home', Icons.home),
-                      drawerTile('New Complaint', Icons.add_circle),
-                      drawerTile('All Jobs', Icons.assignment),
-                      drawerTile('Pending Jobs', Icons.pending_actions),
-                      drawerTile('Running Jobs', Icons.engineering),
-                      drawerTile('Completed Jobs', Icons.task_alt),
-                      const Divider(color: Colors.white24),
-                      drawerTile('Monthly Reports', Icons.bar_chart),
-                      drawerTile('Team Chat', Icons.chat),
-                      drawerTile('My Profile', Icons.person),
-                      drawerTile(
-                        'User Management',
-                        Icons.manage_accounts,
-                        adminOnly: true,
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(color: Colors.white24),
-                ListTile(
-                  leading: const Icon(Icons.logout, color: Colors.redAccent),
-                  title: const Text(
-                    'Logout',
-                    style: TextStyle(color: Colors.redAccent),
-                  ),
-                  onTap: logout,
-                ),
-              ],
-            ),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: loadJobs,
+            icon: const Icon(Icons.refresh),
           ),
-        ),
-        body: loading && currentPage != 'Home'
-            ? const Center(
-                child: CircularProgressIndicator(color: gold),
-              )
-            : pageBody(),
-        floatingActionButton: currentPage == 'Home'
-            ? FloatingActionButton.extended(
-                onPressed: addJob,
-                backgroundColor: gold,
-                foregroundColor: ink,
-                icon: const Icon(Icons.add),
-                label: const Text(
-                  'New Complaint',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              )
-            : null,
+          IconButton(
+            tooltip: 'Logout',
+            onPressed: logout,
+            icon: const Icon(Icons.logout),
+          ),
+        ],
+      ),
+
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : currentPage == 'Dashboard'
+              ? dashboard()
+              : currentPage == 'Jobs'
+                  ? jobsPage()
+                  : reportsPage(),
+
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: currentPage == 'Dashboard'
+            ? 0
+            : currentPage == 'Jobs'
+                ? 1
+                : 2,
+        onDestinationSelected: (index) {
+          setState(() {
+            currentPage = index == 0
+                ? 'Dashboard'
+                : index == 1
+                    ? 'Jobs'
+                    : 'Reports';
+          });
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.dashboard),
+            label: 'Dashboard',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.work),
+            label: 'Jobs',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.bar_chart),
+            label: 'Reports',
+          ),
+        ],
       ),
     );
   }
