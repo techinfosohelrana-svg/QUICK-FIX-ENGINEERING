@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "105216305108",
+    "project_id": "quick-fix-engineering",
+    "storage_bucket": "quick-fix-engineering.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:105216305108:android:d0c072f9a9203178d49841",
+        "android_client_info": {
+          "package_name": "com.quickfix.engineering"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBG_xeh9Sv3DobMwMrxDeUAFmM--x43WpA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
