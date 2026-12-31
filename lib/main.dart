@@ -851,33 +851,29 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> openNewJob() async {
-    final result = await Navigator.push<Job>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => NewJobPage(username: widget.username),
+  await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => NewJobPage(
+        onSave: addJob,
       ),
-    );
+    ),
+  );
+}
 
-    if (result != null) {
-      await addJob(result);
-    }
-  }
-
-  Future<void> openJobDetails(Job job) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => JobDetailsPage(
-          job: job,
-          username: widget.username,
-          role: widget.role,
-          onChanged: updateJob,
-        ),
+Future<void> openJobDetails(Job job) async {
+  await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => JobDetailsPage(
+        job: job,
+        onUpdate: loadJobs,
       ),
-    );
+    ),
+  );
 
-    await loadJobs();
-  }
+  await loadJobs();
+}
 
   Widget statCard(String title, int count, IconData icon) {
     return Expanded(
@@ -1255,7 +1251,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   int get activeAdminCount {
     return users
-        .where((u) => u.role == 'Admin' && u.Active)
+        .where((u) => u.role == 'Admin' && u.active)
         .length;
   }
 
@@ -1386,7 +1382,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
                     if (existing != null &&
                         existing.role == 'Admin' &&
-                        existing.Active &&
+                        existing.active &&
                         (!active || selectedRole != 'Admin') &&
                         activeAdminCount <= 1) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -1745,12 +1741,14 @@ class _NewJobPageState extends State<NewJobPage> {
 
     try {
       final newJob = Job(
-        equipment: equipment,
-        location: location,
-        priority: selectedPriority,
-        problem: problem,
-        beforePhotos: List<String>.from(beforePhotos),
-      );
+  id: DateTime.now().millisecondsSinceEpoch.toString(),
+  equipment: equipment,
+  location: location,
+  priority: selectedPriority,
+  problem: problem,
+  created: DateTime.now().toIso8601String(),
+  beforePhotos: List<String>.from(beforePhotos),
+);
 
       await widget.onSave(newJob);
 
@@ -2264,7 +2262,7 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
       final session = await SessionStorage.load();
 
       job.status = 'Running';
-      job.technician = session.username;
+      job.technician = session?['username'] ?? 'Unknown';
 
       await persistCurrentJob();
 
@@ -2838,3 +2836,62 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
   }
 }
 
+class MaintenanceHistoryPage extends StatelessWidget {
+  const MaintenanceHistoryPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF101B2A),
+      appBar: AppBar(
+        title: const Text('Maintenance History'),
+        backgroundColor: const Color(0xFF172638),
+        foregroundColor: Colors.white,
+      ),
+      body: FutureBuilder<List<Job>>(
+        future: JobStorage.load(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(),
+            );
+          }
+
+          final jobs = snapshot.data ?? [];
+
+          if (jobs.isEmpty) {
+            return const Center(
+              child: Text(
+                'No maintenance history found',
+                style: TextStyle(color: Colors.white70),
+              ),
+            );
+          }
+
+          return ListView.builder(
+            itemCount: jobs.length,
+            itemBuilder: (context, index) {
+              final job = jobs[index];
+
+              return Card(
+                color: const Color(0xFF172638),
+                margin: const EdgeInsets.all(8),
+                child: ListTile(
+                  title: Text(
+                    job.equipment,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                  subtitle: Text(
+                    '${job.location}\n${job.problem}\nStatus: ${job.status}',
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                  isThreeLine: true,
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
