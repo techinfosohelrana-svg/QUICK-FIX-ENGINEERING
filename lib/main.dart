@@ -41,7 +41,6 @@ const List<String> jobLocations = [
   'Generator House',
   'Other',
 ];
-
 // ================= USER MANAGEMENT MODEL =================
 
 class UserAccount {
