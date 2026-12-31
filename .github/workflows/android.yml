@@ -28,7 +28,7 @@ jobs:
           cache: true
 
       - name: Generate Android Platform Files
-        run: flutter create --platforms=android .
+        run: flutter create --platforms=android --org com.quickfix --project-name engineering .
 
       - name: Install Dependencies
         run: flutter pub get
