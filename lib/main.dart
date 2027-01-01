@@ -1313,11 +1313,6 @@ class _UserManagementPageState extends State<UserManagementPage> {
   bool loading = true;
 
   final List<String> availableRoles = roles;
-    'Admin',
-    'Mechanical Fitter',
-    'Supervisor',
-    'Assistant Supervisor',
-    'Technician',
   ];
 
   @override
