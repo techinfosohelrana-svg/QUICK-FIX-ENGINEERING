@@ -638,6 +638,7 @@ class _LoginPageState extends State<LoginPage> {
           ),
           const SizedBox(height: 12),
           roleTile('Admin', Icons.admin_panel_settings, 'Full Access'),
+          roleTile('Officer', Icons.badge, 'Operations & Coordination'),
           roleTile('Mechanical Fitter', Icons.settings, 'Maintenance & Fitting'),
           roleTile('Supervisor', Icons.groups, 'Manage Team & Jobs'),
           roleTile('Assistant Supervisor', Icons.engineering, 'Support & Coordinate'),
@@ -1311,7 +1312,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
   List<UserAccount> users = [];
   bool loading = true;
 
-  final List<String> availableRoles = [
+  final List<String> availableRoles = roles;
     'Admin',
     'Mechanical Fitter',
     'Supervisor',
@@ -1469,10 +1470,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
                       return;
                     }
 
-                    if (existing == null && users.length >= 10) {
+                    if (existing == null && users.length >= 20) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Maximum 10 users allowed'),
+                          content: Text('Maximum 20 users allowed'),
                         ),
                       );
                       return;
@@ -1647,7 +1648,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                               ),
                             ),
                             Text(
-                              '${users.length} / 10 Users',
+                              '${users.length} / 20 Users',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 20,
