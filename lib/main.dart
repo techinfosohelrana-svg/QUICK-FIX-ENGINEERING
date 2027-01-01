@@ -31,9 +31,15 @@ Future<void> main() async {
   runApp(const QuickFixApp());
 }
 
-const gold = Color(0xFFB78A35);
-const ink = Color(0xFF30343A);
-const paper = Color(0xFFF5F4F0);
+const matteBlack = Color(0xFF101010);
+const gunmetal = Color(0xFF30343A);
+const silver = Color(0xFFC0C0C0);
+const gold = Color(0xFFD4AF37);
+const creamWhite = Color(0xFFF5F1E8);
+
+// Existing code compatibility
+const ink = gunmetal;
+const paper = creamWhite;
 
 const roles = [
   'Admin',
@@ -294,25 +300,102 @@ class QuickFixApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'QUICK FIX ENGINEERING',
+
       theme: ThemeData(
-        scaffoldBackgroundColor: paper,
-        colorScheme: ColorScheme.fromSeed(seedColor: gold),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: ink,
-          foregroundColor: Colors.white,
-          centerTitle: false,
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: matteBlack,
+
+        colorScheme: const ColorScheme.dark(
+          primary: gold,
+          onPrimary: matteBlack,
+          secondary: silver,
+          onSecondary: matteBlack,
+          surface: gunmetal,
+          onSurface: creamWhite,
+          error: Color(0xFFCF6679),
+          onError: Colors.white,
         ),
+
+        appBarTheme: const AppBarTheme(
+          backgroundColor: matteBlack,
+          foregroundColor: creamWhite,
+          elevation: 0,
+          centerTitle: false,
+          iconTheme: IconThemeData(color: silver),
+          titleTextStyle: TextStyle(
+            color: creamWhite,
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+
+        cardTheme: CardThemeData(
+          color: gunmetal,
+          elevation: 2,
+          margin: const EdgeInsets.all(6),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(
+              color: silver,
+              width: 0.4,
+            ),
+          ),
+        ),
+
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
             backgroundColor: gold,
-            foregroundColor: Colors.white,
+            foregroundColor: matteBlack,
             padding: const EdgeInsets.symmetric(
               horizontal: 18,
               vertical: 13,
             ),
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.bold,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        ),
+
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: gunmetal,
+          labelStyle: const TextStyle(color: silver),
+          hintStyle: const TextStyle(color: silver),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: silver),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: silver),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(
+              color: gold,
+              width: 2,
+            ),
+          ),
+        ),
+
+        iconTheme: const IconThemeData(color: silver),
+
+        dividerColor: silver.withValues(alpha: 0.25),
+
+        textTheme: const TextTheme(
+          bodyLarge: TextStyle(color: creamWhite),
+          bodyMedium: TextStyle(color: creamWhite),
+          titleLarge: TextStyle(
+            color: creamWhite,
+            fontWeight: FontWeight.bold,
           ),
         ),
       ),
+
       home: const AuthGate(),
     );
   }
