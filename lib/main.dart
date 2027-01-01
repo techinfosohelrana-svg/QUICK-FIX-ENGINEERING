@@ -12,6 +12,8 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,6 +37,7 @@ const paper = Color(0xFFF5F4F0);
 
 const roles = [
   'Admin',
+  'Officer',
   'Mechanical Fitter',
   'Supervisor',
   'Assistant Supervisor',
