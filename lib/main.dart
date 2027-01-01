@@ -1,4 +1,5 @@
 
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -11,9 +12,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
+import 'package:firebase_core/firebase_core.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(
+    options: const FirebaseOptions(
+      apiKey: 'AIzaSyBG_xeh9Sv3DobMwMrxDeUAFmM--x43WpA',
+      appId: '1:105216305108:android:d0c072f9a9203178d49841',
+      messagingSenderId: '105216305108',
+      projectId: 'quick-fix-engineering',
+      storageBucket: 'quick-fix-engineering.firebasestorage.app',
+    ),
+  );
+
   runApp(const QuickFixApp());
 }
 
