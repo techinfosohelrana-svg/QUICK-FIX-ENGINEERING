@@ -1313,7 +1313,6 @@ class _UserManagementPageState extends State<UserManagementPage> {
   bool loading = true;
 
   final List<String> availableRoles = roles;
-  ];
 
   @override
   void initState() {
